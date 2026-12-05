@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 3.1.0 - 2026-12-05
+
+In plain words: dmipy-fit can now fit water exchange between compartments the way the published permeability analyses do. Three things that were on main but not released come out together: the NEXI model with exchange (`X1NEXI`), filter-exchange imaging (`FEXIApparentExchange`, the apparent exchange rate from a FEXI acquisition), and two solvers for exchange fits, a multi-start SciPy least-squares fit and a batched Levenberg-Marquardt fit, each keeping the best of a fixed set of starts. The JAX forward models now handle fixed volume fractions and chained parameter links. dmipy-fit 3.1.0 accepts dmipy-replay 0.3 (the bound is now `>=0.2,<0.4`).
+
+The details, newest first:
+
+- **Reading packs you built yourself: `allow_uncertified`.** dmipy-replay 0.3 refuses a replay pack that states no
+  certified fidelity. `load_replay_family`, the Monte-Carlo replay compartments (`C6MonteCarloReplayCylinder`,
+  `S6MonteCarloReplaySphere`, `P6MonteCarloReplayPlane`, `MonteCarloReplay`) and the new `mc_replay.read_rpk` take
+  `allow_uncertified=False`. The default stays strict: a published, certified pack reads as before and an uncertified
+  one is refused with the reader's own message. Pass `True` only for a pack you built yourself (for example with
+  dmipy-sim), which states no certificate. With dmipy-replay 0.2, which has no such check, the keyword changes
+  nothing.
 
 - **Multi-start exchange fits, SciPy and batched Levenberg-Marquardt.** Two solvers that fit a model voxel by voxel
   from a start set and keep the start of least sum of squares, on the model's own forward signal, honouring fixed
