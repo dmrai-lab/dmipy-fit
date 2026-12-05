@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Multi-start exchange fits, SciPy and batched Levenberg-Marquardt.** Two solvers that fit a model voxel by voxel
+  from a start set and keep the start of least sum of squares, on the model's own forward signal, honouring fixed
+  and linked parameters (fixed volume fractions included, where `solver="brute2fine"` refuses):
+  - `dmipy_fit.optimizers.multistart_least_squares.multistart_least_squares(model, scheme, data, starts=None,
+    n_random=6, seed=0, extra_starts=None)`: SciPy `least_squares` (bounded, `x_scale="jac"`) from every start.
+  - `dmipy_fit.jax.levenberg_marquardt.levenberg_marquardt_fit(...)`, same arguments plus `iterations=400`: a
+    projected Levenberg-Marquardt (Levenberg 1944, Marquardt 1963) vectorised over starts and voxels with
+    `jax.vmap`, in float64, on the model's JAX forward (`build_mc_forward_fn`, or `build_mc_sm_forward_fn` for a
+    spherical-mean model); its pieces (`projected_levenberg_marquardt`, `best_of_starts`, `run_chunked`) are public
+    for a residual of one's own.
+  - `exchange_starts(model)`: the deterministic start set of an `X0GeneralizedKarger` or `X1NEXI` model (six
+    log-spaced exchange rates 0.3-150 s^-1 by exchanging fraction 0.2 and 0.5; extracellular diffusivity 0.8 um^2/ms;
+    a `*_fraction` parameter 0.05; the rest mid-range); `free_parameters(model)`; both results are a `MultiStartFit`.
+  - Tests: recovery on the models' own signals (two-site Karger + non-exchanging Ball over diffusion times;
+    spherical-mean X1NEXI + Stick and Karger(Stick, Zeppelin) + Stick; FEXI AXR), and equivalence with fits frozen
+    from an independent reference implementation (not distributed;
+    `dmipy_fit/optimizers/tests/fixtures/exchange_fit_reference.json`): sums of squares equal to ~1e-14, parameters
+    to ~2e-7 of their range.
+- **JAX forwards: fixed volume fractions, chained links, the Karger spherical mean.** `build_mc_forward_fn` and
+  `build_mc_sm_forward_fn` failed on a model with a fixed volume fraction (`ValueError: None is not in list`) and
+  dropped a parameter defined by a chained link (a parameter equal to one that is itself a fraction of a third).
+  Both are now resolved in the NumPy model's order (`_build_chained_resolver`); models that worked before take the
+  same path as before. `X0GeneralizedKarger` gains a JAX spherical mean (C1Stick with G2Zeppelin: the 32-node
+  Gauss-Legendre average of the NumPy model's rotational harmonics; G1Ball with G1Ball). Each agrees with
+  `simulate_signal` to 1e-12.
+
 - **Reference catalogue, batch 3** (seven entries audited in `docs/catalog_audit.md`).
   - `sandix()` now cites Olesen et al. 2022 and exchanges neurites with extracellular water, leaving soma
     non-exchanging. It is a spherical-mean sphere + exchanging Stick/Ball + immobile Dot model, with soma D0=2e-9

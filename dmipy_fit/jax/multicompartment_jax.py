@@ -941,7 +941,69 @@ def _make_transverse_sm_jax_fn(model, acquisition_scheme):
     return forward
 
 
+def _make_karger_sm_jax_fn(model, acquisition_scheme):
+    """Spherical mean of :class:`X0GeneralizedKarger` (the Karger exchange of
+    a Stick with a Zeppelin, or of two Balls): the narrow-pulse Karger signal
+    averaged over the angle between gradient and fibre by the same 32-point
+    Gauss-Legendre rule in ``u = cos(theta)`` on ``[0, 1]`` as the NumPy
+    model's ``rotational_harmonics_representation`` (its l = 0 coefficient
+    over ``2 sqrt(pi)``), at each shell's own delta and Delta.
+
+    The kernel is the narrow-pulse two-pool Karger form of Jelescu et al.
+    (2022), NeuroImage 256, 119277, Eqs. 3-5 (= Olesen et al. 2022, NeuroImage
+    251, 118976, Eqs. 4-6), with ``t = Delta - delta/3``. With a Zeppelin as
+    the extra-neurite pool it is the anisotropic extension that Olesen et al.
+    name (Sec. 2.1.1) but do not publish (``docs/exchange_model_audit.md``,
+    section 7); it equals published NEXI/SMEX only when the Zeppelin is
+    isotropic. Pulse-timing and relaxation variants of the model (finite
+    pulses on a waveform, OccupancyGatedModel sub-models) have no
+    spherical-mean JAX route and are refused.
+    """
+    if acquisition_scheme.shell_delta is None or acquisition_scheme.shell_Delta is None:
+        raise ValueError('The Karger spherical mean requires PGSE delta and Delta per shell')
+    intra_type = type(model.model_intra)
+    extra_type = type(model.model_extra)
+    mask = ~acquisition_scheme.shell_b0_mask
+    delta = jnp.asarray(acquisition_scheme.shell_delta[mask])
+    big_delta = jnp.asarray(acquisition_scheme.shell_Delta[mask])
+    if intra_type is G1Ball and extra_type is G1Ball:
+        def ball_ball(bvalues, params):
+            return karger_isotropic_signal(
+                bvalues, delta, big_delta, params['G1Ball_1_lambda_iso'],
+                params['G1Ball_2_lambda_iso'], params['f'], params['kappa'])
+        return ball_ball
+    if not (intra_type is C1Stick and extra_type is G2Zeppelin):
+        raise NotImplementedError(
+            f"No JAX spherical mean for X0GeneralizedKarger of {intra_type.__name__} and "
+            f"{extra_type.__name__}: wired for C1Stick with G2Zeppelin and G1Ball with G1Ball.")
+    names = {(m, p): prefix + p
+             for prefix, m in zip(model.model_names, model.models)
+             for p in m.parameter_ranges}
+    stick_parallel = names[(model.model_intra, 'lambda_par')]
+    zeppelin_parallel = names[(model.model_extra, 'lambda_par')]
+    zeppelin_perpendicular = names[(model.model_extra, 'lambda_perp')]
+    n_quad = 32
+    xi, omega = np.polynomial.legendre.leggauss(n_quad)
+    u = (xi + 1.0) / 2.0
+    weights = jnp.asarray(omega / 2.0)
+    directions = jnp.asarray(np.column_stack(
+        [np.sqrt(np.maximum(1.0 - u ** 2, 0.0)), np.zeros(n_quad), u]))
+    z_axis = jnp.asarray([0.0, 0.0, 1.0])
+    n_shells = int(np.sum(mask))
+
+    def stick_zeppelin(bvalues, params):
+        params = model.add_linked_parameters_to_parameters(params)
+        E = karger_signal(
+            jnp.repeat(bvalues, n_quad), jnp.repeat(delta, n_quad),
+            jnp.repeat(big_delta, n_quad), jnp.tile(directions, (n_shells, 1)),
+            z_axis, params[stick_parallel], params[zeppelin_parallel],
+            params[zeppelin_perpendicular], params['f'], params['kappa'])
+        return E.reshape(n_shells, n_quad) @ weights
+    return stick_zeppelin
+
+
 _JAX_SM_MODEL_FACTORIES = {X1NEXI: _make_nexi_sm_jax_fn,
+                           X0GeneralizedKarger: _make_karger_sm_jax_fn,
                            OccupancyGatedModel: _make_transverse_sm_jax_fn,
                            S4SphereGaussianPhaseApproximation:
                                _make_s4sphere_sm_jax_fn}
@@ -1000,7 +1062,7 @@ def build_mc_sm_forward_fn(model, acquisition_scheme, broadcast=True):
             model_params  = _extract_params_jax(params_scaled, entry['param_slices'])
             # Call the SM function (uses shell bvalues, no orientation)
             compartment_sm = entry['jax_fn'](shell_bvals_non_b0, model_params)
-            vf = params_scaled[entry['vf_idx']] if is_multi else jnp.array(1.0)
+            vf = entry['vf'](params_scaled) if is_multi else jnp.array(1.0)
             non_b0_signal = non_b0_signal + vf * compartment_sm
             if has_relaxation:
                 b0_decay = (jnp.exp(-b0_transverse_time / model_params['T2'])
@@ -1122,7 +1184,7 @@ def build_mc_forward_fn(model, acquisition_scheme):
             model_params = _extract_params_jax(params_scaled, entry['param_slices'])
             compartment_signal = entry['jax_fn'](scheme_jax, model_params)
             if is_multi:
-                vf = params_scaled[entry['vf_idx']]
+                vf = entry['vf'](params_scaled)
             else:
                 vf = jnp.array(1.0)
             rho = jnp.array(rho_list[i])
@@ -1171,10 +1233,14 @@ def _build_link_resolvers(model, name_to_start):
     for link in model.parameter_links:
         dep_model, local_param, fn, deps = link
 
-        # Reconstruct full name for this dependent parameter
-        dep_model_idx = model.models.index(dep_model)
-        dep_model_name = model.model_names[dep_model_idx]
-        full_name = dep_model_name + local_param
+        # Reconstruct full name for this dependent parameter (a global
+        # parameter, e.g. a partial volume, has no model)
+        if dep_model is None:
+            full_name = local_param
+        else:
+            dep_model_idx = model.models.index(dep_model)
+            dep_model_name = model.model_names[dep_model_idx]
+            full_name = dep_model_name + local_param
 
         if full_name in name_to_start:
             continue   # parameter is free — no resolver needed
@@ -1260,6 +1326,47 @@ def _build_link_resolvers(model, name_to_start):
     return resolvers
 
 
+def _build_chained_resolver(model, name_to_start, link_resolvers):
+    """Every parameter of ``model`` by full name, from the flat vector, with
+    the links evaluated in the order the NumPy model evaluates them
+    (:func:`dmipy_fit.utils.utils.add_linked_parameters`: last link first).
+
+    This covers what the per-link resolvers of :func:`_build_link_resolvers`
+    leave out: a link whose argument is itself linked (a parameter equal to
+    one that is a fraction of a third) and a fractional link. A link with a
+    per-link resolver is evaluated by it; any other link function is called on
+    the JAX values of its arguments, so it must be JAX-traceable arithmetic
+    (``fractional_parameter`` and ``parameter_equality`` are).
+
+    Returns ``(resolve, linked_names)``: ``resolve(vec) -> dict`` and the set
+    of full names the links define.
+    """
+    from ..core.model_properties import ReturnFixedValue
+
+    inverted = model._inverted_parameter_map
+    starts = {n: (s, model.parameter_cardinality[n])
+              for n, s in name_to_start.items()}
+    links = [(inverted[(m, p)], fn, [inverted[a] for a in args])
+             for m, p, fn, args in model.parameter_links[::-1]]
+    linked_names = {name for name, _, _ in links}
+
+    def resolve(vec):
+        values = {n: (vec[s] if c == 1 else vec[s:s + c])
+                  for n, (s, c) in starts.items()}
+        for name, fn, args in links:
+            if name in values:
+                continue
+            if name in link_resolvers:
+                values[name] = link_resolvers[name](vec)
+            elif isinstance(fn, ReturnFixedValue):
+                values[name] = jnp.asarray(fn.value, dtype=vec.dtype)
+            else:
+                values[name] = fn(*[values.get(a) for a in args])
+        return values
+
+    return resolve, linked_names
+
+
 def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
     """Build the static per-compartment dispatch table.
 
@@ -1269,7 +1376,10 @@ def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
             ('direct',   local_name, start, card)  — read from flat vector
             ('computed', local_name, resolver_fn)  — resolver_fn(vec) -> value
       - 'vf_idx'      : int index of this compartment's volume fraction
-                        in the flat parameter vector (None if single model)
+                        in the flat parameter vector (None if single model,
+                        or if the volume fraction is fixed or linked)
+      - 'vf'          : callable(params_scaled) -> this compartment's volume
+                        fraction (None if single model)
 
     acquisition_scheme is forwarded to Watson/Bingham factories so they can
     use SH convolution instead of numerical integration.
@@ -1285,6 +1395,8 @@ def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
 
     # Build resolvers for all linked/fixed parameters once
     link_resolvers = _build_link_resolvers(model, name_to_start)
+    resolve_all, linked_names = _build_chained_resolver(
+        model, name_to_start, link_resolvers)
 
     dispatch = []
     for model_obj, model_name in zip(model.models, model.model_names):
@@ -1300,17 +1412,28 @@ def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
                 # Linked or fixed — evaluated via JAX closure at call time
                 param_slices.append(('computed', local_param,
                                      link_resolvers[full_name]))
-            # else: parameter genuinely absent (e.g. chained link not resolved)
-            # — leave it out; the JAX fn will raise a clear KeyError if it
-            # truly needs it.
+            elif full_name in linked_names:
+                # A chained link (e.g. a parameter equal to one that is
+                # itself a fraction of a third): resolved in the NumPy order
+                param_slices.append(('computed', local_param,
+                                     lambda vec, n=full_name: resolve_all(vec)[n]))
+            # else: parameter genuinely absent — leave it out; the JAX fn
+            # will raise a clear KeyError if it truly needs it.
 
-        # Volume fraction index
+        # Volume fraction: read from the vector, or resolved when fixed/linked
         vf_idx = None
+        vf = None
         if model.N_models > 1:
             # partial_volume_i corresponds to position i in partial_volume_names
             pv_idx = model.model_names.index(model_name)
             pv_name = model.partial_volume_names[pv_idx]
-            vf_idx = name_to_start[pv_name]
+            if pv_name in name_to_start:
+                vf_idx = name_to_start[pv_name]
+                vf = (lambda vec, i=vf_idx: vec[i])
+            elif pv_name in link_resolvers:
+                vf = link_resolvers[pv_name]
+            else:
+                vf = (lambda vec, n=pv_name: resolve_all(vec)[n])
 
         # Resolve per-instance JAX function (factory models take priority)
         model_type = type(model_obj)
@@ -1328,6 +1451,7 @@ def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
             'model_type': model_type,      # needed by SM dispatch
             'param_slices': param_slices,
             'vf_idx':     vf_idx,
+            'vf':         vf,
         })
 
     return dispatch
