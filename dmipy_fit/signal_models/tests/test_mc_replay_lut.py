@@ -47,11 +47,11 @@ def _floor(E, n):
 
 
 def test_sphere_lut_matches_full_replay(dataset):
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     n = fam.packs[0].n_walkers
     ker = build_pgse_kernel(fam, DELTA, DELTAB, b_grid=np.linspace(0, 3e9, 25))
     scheme = _pgse_scheme()
-    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)
+    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True)
     for d in (5.5e-6, 7e-6, 8.5e-6):
         full = s6(scheme, diameter=d)
         lut = ker.signal(scheme.bvalues, scheme.gradient_directions, d)
@@ -63,12 +63,12 @@ def test_sphere_lut_matches_full_replay(dataset):
 
 
 def test_cylinder_lut_matches_full_replay(dataset):
-    fam = mc_replay.load_replay_family("cylinder", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("cylinder", D0, dataset_dir=dataset, allow_uncertified=True)
     ker = build_pgse_kernel(fam, DELTA, DELTAB, b_grid=np.linspace(0, 3e9, 25),
                             cos_grid=np.linspace(0, 1, 19))
     n = fam.packs[0].n_walkers
     scheme = _pgse_scheme()
-    c6 = cylinder_models.C6MonteCarloReplayCylinder(dataset_dir=dataset)
+    c6 = cylinder_models.C6MonteCarloReplayCylinder(dataset_dir=dataset, allow_uncertified=True)
     mu = [np.pi / 2, 0.0]
     for d in (5.5e-6, 7e-6, 8.5e-6):
         full = c6(scheme, diameter=d, mu=mu)
@@ -82,12 +82,12 @@ def test_cylinder_lut_matches_full_replay(dataset):
 def test_surface_axis_in_lut(dataset):
     "A rho axis in the kernel reproduces the surface-attenuated signal (b0 decays). Exact on the rho grid;"
     " off-grid is coarser (rho enters exp(rho/D * s) nonlinearly -> linear interp is interpolation-grade)."
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     rho_on = 1e-5
     ker = build_pgse_kernel(fam, DELTA, DELTAB, b_grid=np.linspace(0, 3e9, 25),
                             rho_grid=(0.0, 1e-5, 2e-5, 3e-5))
     scheme = _pgse_scheme()
-    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)
+    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True)
     # on-grid rho: matches the exact replay to the pure b/diameter interpolation grade
     full = s6(scheme, diameter=7e-6, surface_relaxivity=rho_on)
     lut = ker.signal(scheme.bvalues, scheme.gradient_directions, 7e-6, rho=rho_on)

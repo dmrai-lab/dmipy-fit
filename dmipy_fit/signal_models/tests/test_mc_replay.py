@@ -51,7 +51,7 @@ def _scheme():
 
 def test_engine_matches_pack_replay(dataset):
     "The family's compiled contraction reproduces the engine pack.replay exactly (the same projection, the same kernel)."
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     pk = fam.packs[0]
     scheme = _scheme()
     ref = np.abs(np.asarray(pk.replay(scheme.sequence, tissue=None, complex_signal=True, tol=None)))
@@ -63,7 +63,7 @@ def test_engine_matches_pack_replay(dataset):
 
 def test_a_save_grid_pack_is_refused_by_name(dataset, tmp_path):
     "A pack whose header carries a save grid never reaches the contraction: the loader refuses it by name."
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     pk = fam.packs[0]
     root = tmp_path / "old"
     sub = root / "canonical" / f"D0-{D0*1e9:.2f}e-9" / "sphere"
@@ -72,7 +72,7 @@ def test_a_save_grid_pack_is_refused_by_name(dataset, tmp_path):
     meta["walk_params"]["n_t"] = pk.n_t
     write_rpk(str(sub / "d06.00um.rpk"), dict(pk.arrays), meta)
     with pytest.raises(ValueError, match="walk_params.n_t"):
-        mc_replay.load_replay_family("sphere", D0, dataset_dir=str(root))
+        mc_replay.load_replay_family("sphere", D0, dataset_dir=str(root), allow_uncertified=True)
     with pytest.raises(ValueError, match="n_t"):
         mc_replay.PackGrid.of_row({"K": 48, "T_max": 0.06, "block": {"h": 1e-4}, "n_t": 601}, "row")
 
@@ -106,8 +106,8 @@ def test_a_windowed_pack_is_contracted_window_by_window():
 def test_c6_s6_physical_and_monotonic(dataset):
     "C6/S6 run end-to-end: b0=1, signal in (0,1], smaller pore -> higher (more restricted) signal."
     scheme = _scheme()
-    for model, kw, axis in ((sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset), {}, None),
-                            (cylinder_models.C6MonteCarloReplayCylinder(dataset_dir=dataset),
+    for model, kw, axis in ((sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True), {}, None),
+                            (cylinder_models.C6MonteCarloReplayCylinder(dataset_dir=dataset, allow_uncertified=True),
                              {"mu": [0.0, 0.0]}, np.array([0.0, 0.0, 1.0]))):
         E_small = model(scheme, diameter=6e-6, **kw)
         E_large = model(scheme, diameter=8e-6, **kw)
@@ -124,10 +124,10 @@ def test_c6_s6_physical_and_monotonic(dataset):
 def test_surface_relaxivity_uses_replay_knob(dataset):
     "Supplying surface_relaxivity activates the exact boundary-local-time replay (attenuates the signal),"
     " not an analytic S/V tag-on; matches the engine's rho path."
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     pk = fam.packs[0]
     scheme = _scheme()
-    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)
+    s6 = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True)
     E0 = s6(scheme, diameter=6e-6)
     Er = s6(scheme, diameter=6e-6, surface_relaxivity=2e-5)      # rho = 20 um/s
     assert np.all(Er <= E0 + 1e-9) and Er[0] < 1.0               # surface relaxation lowers signal (incl b0)
@@ -152,9 +152,46 @@ def dense_sphere_ds(tmp_path_factory):
 def test_sphere_diameter_fit_recovers(dense_sphere_ds):
     "A diameter fit on synthetic S6 data recovers the truth (coarse; tiny-pack noise floor)."
     scheme = _scheme()
-    model = MultiCompartmentModel([sphere_models.S6MonteCarloReplaySphere(dataset_dir=dense_sphere_ds)])
+    model = MultiCompartmentModel([sphere_models.S6MonteCarloReplaySphere(dataset_dir=dense_sphere_ds, allow_uncertified=True)])
     truth = model.parameters_to_parameter_vector(S6MonteCarloReplaySphere_1_diameter=7e-6)
     E = model.simulate_signal(scheme, truth)
     fit = model.fit(scheme, E)
     d = float(np.asarray(fit.fitted_parameters["S6MonteCarloReplaySphere_1_diameter"]).reshape(-1)[0])
     npt.assert_allclose(d, 7e-6, atol=1.0e-6)
+
+
+def _reader_checks_certificate():
+    import inspect
+    from dmipy_replay.replay.replay import read_rpk as reader
+    return "allow_uncertified" in inspect.signature(reader).parameters
+
+
+def test_an_uncertified_pack_is_refused_by_default(dataset):
+    """A pack built here states no certificate: a reader that checks certificates (dmipy-replay 0.3 on) refuses it
+    unless the caller opts in, through every entry point."""
+    if not _reader_checks_certificate():
+        pytest.skip("this dmipy-replay (0.2 line) has no certificate check and no allow_uncertified keyword")
+    import glob, os
+    mc_replay._FAMILY_CACHE.clear()
+    path = sorted(glob.glob(os.path.join(dataset, "**", "sphere", "*.rpk"), recursive=True))[0]
+    with pytest.raises(ValueError, match="columnar_fidelity_absent"):
+        mc_replay.read_rpk(path)
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)       # lazy: refused on first read
+    with pytest.raises(ValueError, match="columnar_fidelity_absent"):
+        fam.packs[0]
+    with pytest.raises(ValueError, match="columnar_fidelity_absent"):
+        sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)(_scheme(), diameter=7e-6)
+    from dmipy_fit.signal_models.replay_models import MonteCarloReplay
+    with pytest.raises(ValueError, match="columnar_fidelity_absent"):
+        MonteCarloReplay(path)
+
+
+def test_the_opt_in_reads_an_uncertified_pack(dataset):
+    import glob, os
+    from dmipy_fit.signal_models.replay_models import MonteCarloReplay
+    path = sorted(glob.glob(os.path.join(dataset, "**", "sphere", "*.rpk"), recursive=True))[0]
+    pk = mc_replay.read_rpk(path, allow_uncertified=True)
+    assert pk.diffusivity == pytest.approx(D0)
+    assert MonteCarloReplay(path, allow_uncertified=True).pack.diffusivity == pytest.approx(D0)
+    s = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True)(_scheme(), diameter=7e-6)
+    assert np.all(np.isfinite(s)) and np.all(s <= 1 + 1e-9)
