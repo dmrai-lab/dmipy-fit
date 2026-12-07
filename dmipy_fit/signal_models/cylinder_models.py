@@ -10,6 +10,7 @@ from ..core.constants import CONSTANTS
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
+from ._q0 import q0_safe_pgse
 from ..utils.sh_basis import real_sh_tournier, symmetric_sphere
 
 from ..core.constants import DIFFUSIVITY_SCALING, DIAMETER_SCALING, A_SCALING
@@ -654,6 +655,8 @@ class C4CylinderGaussianPhaseApproximation(
             # Pure PGSE path: the Van Gelderen Gaussian phase of the perpendicular gradient
             # ----------------------------------------------------------------
             g_perp = g * magnitude_perpendicular
+            # a q = 0 row reads the stand-in timing: exp(-0) = 1 whatever its stated delta / Delta
+            delta, Delta = q0_safe_pgse(bvals, delta, Delta)
             E_perpendicular = cylinder.gaussian_phase(
                 g_perp, delta, Delta, diameter, D, gamma=self.gyromagnetic_ratio)
         else:

@@ -11,6 +11,8 @@ import jax.numpy as jnp
 from dmipy_analytic.jax import gaussian as jgaussian
 from dmipy_analytic.jax.restricted import cylinder as jcylinder
 
+from ..signal_models._q0 import q0_safe_pgse_jax
+
 
 def _perpendicular_magnitude(gradient_directions, mu_cart):
     """The length of the part of each gradient direction perpendicular to the axis ``mu_cart``: ``(N,)``."""
@@ -67,6 +69,8 @@ def c4cylinder_signal(bvalues, gradient_directions, gradient_strengths,
     """
     E_parallel = jgaussian.stick(bvalues, gradient_directions, mu_cart, lambda_par)
     g_perp = gradient_strengths * _perpendicular_magnitude(gradient_directions, mu_cart)
+    # a q = 0 row reads the stand-in timing (signal_models._q0): exp(-0) = 1 whatever its stated delta / Delta
+    delta, Delta = q0_safe_pgse_jax(bvalues, delta, Delta)
     return E_parallel * jcylinder.gaussian_phase(g_perp, delta, Delta, diameter, diffusion_perpendicular,
                                                  gamma=gyromagnetic_ratio)
 

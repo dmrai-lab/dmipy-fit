@@ -33,6 +33,7 @@ _FLOAT64_MODULES = {
     "test_spherical_mean_jax",      # spherical-mean fit parity
     "test_vmap_fixed_param_dot",    # vmap fixed-param, parity vs traced
     "test_occupancy_gated_jax",     # occupancy-gated (T2 / surface relaxivity) parity vs numpy
+    "test_q0_timings",              # C4 cylinder JAX forwards on b = 0 rows (Van Gelderen)
 }
 
 
