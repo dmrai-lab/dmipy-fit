@@ -345,6 +345,8 @@ class P6MonteCarloReplayPlane(ModelProperties):
     diameter : float          slab thickness in meters.
     diffusivity : float       intrinsic (fixed) diffusivity of the reference dataset, m^2/s (default 2e-9).
     dataset_dir : str, optional   directory holding the replay-pack dataset (else $SUBSTRATE_COMMONS_DATA).
+    allow_uncertified : bool      pass True only for packs you built yourself (e.g. with dmipy-sim) that state no
+                                  certificate; dmipy-replay 0.3 on refuses such a pack by default (default False).
     """
     _citations = {
         'definition': [
@@ -375,7 +377,8 @@ class P6MonteCarloReplayPlane(ModelProperties):
     _parameter_types = {'mu': 'orientation', 'diameter': 'plane'}
     _model_type = 'CompartmentModel'
 
-    def __init__(self, mu=None, diameter=None, diffusivity=2.0e-9, dataset_dir=None):
+    def __init__(self, mu=None, diameter=None, diffusivity=2.0e-9, dataset_dir=None, allow_uncertified=False):
+        self.allow_uncertified = bool(allow_uncertified)
         self.mu = mu
         self.diameter = diameter
         self.diffusivity = float(diffusivity)
@@ -393,7 +396,8 @@ class P6MonteCarloReplayPlane(ModelProperties):
             raise ValueError(
                 "P6MonteCarloReplayPlane needs a waveform-first AcquisitionScheme "
                 "(build with AcquisitionScheme.from_pgse/from_waveform) — no ._G on this scheme.")
-        fam = load_replay_family('plane', self.diffusivity, dataset_dir=self.dataset_dir)
+        fam = load_replay_family('plane', self.diffusivity, dataset_dir=self.dataset_dir,
+                                 allow_uncertified=self.allow_uncertified)
         G_pack = np.asarray(G, np.float64)                              # the scheme's own grid: compiled exactly per pack
         R = orient_to_x(utils.unitsphere2cart_1d(np.asarray(mu, float)))   # normal -> restricted axis x
         G_rot = G_pack @ R.T

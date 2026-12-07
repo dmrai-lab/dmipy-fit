@@ -39,6 +39,20 @@ def surface_relaxivity_of(kwargs):
     return rho
 
 
+def read_rpk(path, *, allow_uncertified=False):
+    """Read a replay pack with dmipy-replay's ``read_rpk``, passing ``allow_uncertified`` on to a reader that takes it.
+
+    A reader from dmipy-replay 0.3 on refuses, by its own named error, a pack whose header states no certified
+    fidelity, unless ``allow_uncertified=True``. Opt in only for a pack you built yourself (for example with
+    dmipy-sim) that states no certificate; a published, certified pack reads with the default. A reader of the 0.2
+    line has no such check and no such keyword: there the pack is read as before, whatever ``allow_uncertified``."""
+    import inspect
+    from dmipy_replay.replay.replay import read_rpk as _read
+    if "allow_uncertified" in inspect.signature(_read).parameters:
+        return _read(path, allow_uncertified=allow_uncertified)
+    return _read(path)
+
+
 def _data_root(dataset_dir=None):
     return (dataset_dir or os.environ.get("SUBSTRATE_COMMONS_DATA")
             or os.path.join(os.path.dirname(__file__), "mc_replay"))
@@ -197,7 +211,7 @@ def _hf_manifest(repo_id, revision=None):
     return json.load(open(p))
 
 
-def _hf_family(shape, diffusivity, repo_id, revision=None, eps=None, axes=None):
+def _hf_family(shape, diffusivity, repo_id, revision=None, eps=None, axes=None, allow_uncertified=False):
     """Diameters + per-pack grid from the manifest ALONE; packs fetched on demand, one file each.
 
     The manifest carries ``K``, ``T_max``, ``block`` and ``windows`` per substrate, so the family is fully described
@@ -225,10 +239,9 @@ def _hf_family(shape, diffusivity, repo_id, revision=None, eps=None, axes=None):
                 raise ValueError(f"{path}: no measured prefix tier for eps={eps:g}; "
                                  f"available {sorted(tiers)}")
         def load():
-            from dmipy_replay.replay.replay import read_rpk
             if tier is None and axes is None:
                 return read_rpk(hf_hub_download(repo_id=repo_id, filename=path, repo_type="dataset",
-                                                revision=revision))
+                                                revision=revision), allow_uncertified=allow_uncertified)
             return fetch_pack_prefix(repo_id, path, tier if tier is not None else row["n_walkers"],
                                      axes=axes, revision=revision)
         return load
@@ -417,7 +430,7 @@ def _pack_header(path):
 
 
 def load_replay_family(shape, diffusivity, *, dataset_dir=None, repo_id=None, revision=None,
-                       eps=None, axes=None):
+                       eps=None, axes=None, allow_uncertified=False):
     """Load (and cache) the diameter family for ``shape`` at intrinsic diffusivity ``diffusivity``.
 
     Resolution order:
@@ -434,17 +447,20 @@ def load_replay_family(shape, diffusivity, *, dataset_dir=None, repo_id=None, re
     trajectory. Both are Hub-only; a local copy is already on disk.
 
     Either way the family is lazy: constructing it reads no coefficients.
+
+    ``allow_uncertified`` (default False) is passed to the pack reader (:func:`read_rpk`): a reader from
+    dmipy-replay 0.3 on refuses a pack that states no certified fidelity unless it is True. Set it only for packs you
+    built yourself (e.g. with dmipy-sim), which state no certificate; the published datasets read with the default.
     """
     key = (os.path.abspath(dataset_dir) if dataset_dir else
            (os.environ.get("SUBSTRATE_COMMONS_DATA") or f"hf:{repo_id or DEFAULT_REPO}"),
            shape, round(float(diffusivity) * 1e9, 3),
-           (None if eps is None else float(eps)), (None if axes is None else tuple(axes)))
+           (None if eps is None else float(eps)), (None if axes is None else tuple(axes)), bool(allow_uncertified))
     if key in _FAMILY_CACHE:
         return _FAMILY_CACHE[key]
 
     root = dataset_dir or os.environ.get("SUBSTRATE_COMMONS_DATA")
     if root:
-        from dmipy_replay.replay.replay import read_rpk
         subdir = os.path.join(root, "canonical", f"D0-{diffusivity*1e9:.2f}e-9", shape)
         paths = sorted(glob.glob(os.path.join(subdir, "*.rpk")))
         if not paths:
@@ -455,12 +471,12 @@ def load_replay_family(shape, diffusivity, *, dataset_dir=None, repo_id=None, re
                 f"dataset_dir/$SUBSTRATE_COMMONS_DATA to fetch from the Hub instead")
         hdr = [_pack_header(pth) for pth in paths]          # header-only: no coefficients read
         order = np.argsort([h[0] for h in hdr])
-        packs = _LazyPacks([(lambda q=paths[i]: read_rpk(q)) for i in order])
+        packs = _LazyPacks([(lambda q=paths[i]: read_rpk(q, allow_uncertified=allow_uncertified)) for i in order])
         fam = ReplayFamily(shape, diffusivity, [hdr[i][0] for i in order], packs,
                            grids=[hdr[i][1] for i in order], axes=axes)
     else:
         diams, grids, packs = _hf_family(shape, diffusivity, repo_id or DEFAULT_REPO, revision,
-                                         eps=eps, axes=axes)
+                                         eps=eps, axes=axes, allow_uncertified=allow_uncertified)
         fam = ReplayFamily(shape, diffusivity, diams, packs, grids=grids, axes=axes)
     _FAMILY_CACHE[key] = fam
     return fam

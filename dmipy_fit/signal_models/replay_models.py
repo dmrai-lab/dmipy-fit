@@ -33,6 +33,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     ----------
     pack : ReplayPack or path        the walked substrate (``dmipy_replay.replay.read_rpk``).
     mu : array, shape (2)            angles [theta, phi] of the pack's axis on the sphere.
+    allow_uncertified : bool         when ``pack`` is a path: pass True only for a pack you built yourself (e.g. with
+                                     dmipy-sim) that states no certificate; a reader from dmipy-replay 0.3 on refuses
+                                     such a pack by default (``dmipy_fit.data.mc_replay.read_rpk``). Default False.
     """
     _citations = {
         'definition': [
@@ -56,10 +59,11 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     _parameter_types = {'mu': 'orientation'}
     _model_type = 'CompartmentModel'
 
-    def __init__(self, pack, *, mu=None):
-        from dmipy_replay.replay.replay import ReplayPack, read_rpk
+    def __init__(self, pack, *, mu=None, allow_uncertified=False):
+        from dmipy_replay.replay.replay import ReplayPack
+        from ..data.mc_replay import read_rpk
         if isinstance(pack, (str, os.PathLike)):
-            pack = read_rpk(os.fspath(pack))
+            pack = read_rpk(os.fspath(pack), allow_uncertified=allow_uncertified)
         if not isinstance(pack, ReplayPack):
             raise TypeError(f"pack must be a dmipy_replay.replay.ReplayPack or a path to one, got {type(pack).__name__}")
         self.pack = pack
