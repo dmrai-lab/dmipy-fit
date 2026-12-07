@@ -6,6 +6,15 @@ In plain words: dmipy-fit can now fit water exchange between compartments the wa
 
 The details, newest first:
 
+- **Restricted-diffusion signals move by up to 4.4e-3 (absolute) with dmipy-replay 0.3.** The pulsed-gradient q-value that
+  dmipy-replay 0.3 states is now the area of the built first lobe, while its delta, Delta and b stay as declared. For a
+  12 ms pulse sampled at the reader's step, q falls by 0.53 % (21379 -> 21267 m^-1 in the parity inputs). The
+  cylinder, sphere and plane forwards at pgse/pgse2 (C2, C3, CC2, CC3, P2, P3, S2, S3, the C4/S4 trapezoid
+  ogse, and every composite built on them) therefore differ from 3.0.0's by up to 4.4e-3 in the signal. dmipy-fit's
+  own code is unchanged here: its parity record is re-baselined for these 134 outputs under the 3.1.0 stack, with the
+  stack named in the record. A later dmipy-replay release states every pulse scalar from the built waveform, so that
+  q, delta, Delta and b agree again.
+
 - **Reading packs you built yourself: `allow_uncertified`.** dmipy-replay 0.3 refuses a replay pack that states no
   certified fidelity. `load_replay_family`, the Monte-Carlo replay compartments (`C6MonteCarloReplayCylinder`,
   `S6MonteCarloReplaySphere`, `P6MonteCarloReplayPlane`, `MonteCarloReplay`) and the new `mc_replay.read_rpk` take
