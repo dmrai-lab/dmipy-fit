@@ -2,7 +2,9 @@
 
 Reference: ``fixtures/exchange_fit_reference.json``, frozen from an independent reference implementation of the
 same fits (not distributed; regenerating needs that implementation), on a small fixed synthetic dataset with
-noise. The library must find the same minimum.
+noise. The library must find the same minimum. The synthetic data is generated from the acquisition scheme the
+fits use -- its stated, built ``delta``/``Delta`` (``scheme.delta``, ``scheme.Delta``), one value per row -- plus
+the frozen noise draws, so the reference and the model see the same pulse.
 
 Tolerances
 ----------

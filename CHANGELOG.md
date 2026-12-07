@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Tests now take the pulse timings from the scheme they fit.** Fourteen tests that built their reference, synthetic
+  data or hand-derived expected values from declared timing constants now read the stated (built) timings off the
+  scheme (`scheme.delta`, `scheme.Delta`, `scheme.TE`, `scheme.tau_perp`, `scheme.TM`), so the reference and the model
+  see the same pulse: `core/tests/test_longitudinal_relaxation.py::test_from_pgste_timing`;
+  `optimizers/tests/test_exchange_fit_equivalence.py::test_levenberg_marquardt_equals_reference[sm_karger|sm_nexi|two_site]`
+  and `test_multistart_least_squares_equals_reference` (the frozen synthetic dataset in
+  `optimizers/tests/fixtures/exchange_fit_reference.json` is regenerated from the scheme the fits use, same noise
+  draws); `signal_models/tests/test_exchange_pgste_relaxation.py::test_pgste_default_te_encodes_both_lobes`,
+  `test_pgste_karger_matches_hand_ste_propagator`, `test_pgste_transverse_relaxation_gated_to_encoding`;
+  `signal_models/tests/test_filter_exchange.py::test_stick_zeppelin_karger_default_solver_reaches_the_global_minimum_on_multi_delta_pgse[5.0|20.0|40.0|77.0|150.0]`,
+  `test_stick_zeppelin_karger_fits_on_a_protocol_of_multi_delta_pgse_sequences`.
+
 - **Pulsed-gradient signals now use the timings dmipy-replay 0.3.4 states: the built pulse.** dmipy-replay 0.3.4 states
   every row's delta and Delta as the pulse it actually built (for example 11.937 / 31.982 ms for a declared 12 / 32 ms
   pulse at the reader's step), with one value per declared pulse, b = 0 rows included, so shells keep their grouping and
