@@ -9,6 +9,8 @@ no Python-level branching on array values.
 import jax.numpy as jnp
 from dmipy_analytic.jax import exchange as jexchange
 
+from ..signal_models._q0 import q0_safe_pgse_jax
+
 
 def nexi_spherical_mean(bvalues, delta, Delta, di, de, f, t_ex,
                         cos_theta, weights):
@@ -19,6 +21,8 @@ def nexi_spherical_mean(bvalues, delta, Delta, di, de, f, t_ex,
     narrow-pulse kernel match the NumPy composition; Gaussian exponents are
     formed directly, without a compartment-signal floor.
     """
+    # a q = 0 row reads the stand-in timing (signal_models._q0): its Karger signal is 1 whatever its stated timing
+    delta, Delta = q0_safe_pgse_jax(bvalues, delta, Delta)
     ri = bvalues[:, None] * di * cos_theta**2
     re = bvalues[:, None] * de
     time = jexchange.diffusion_time(delta, Delta)[:, None]
@@ -47,6 +51,8 @@ def karger_signal(bvalues, delta, Delta, gradient_directions,
     -------
     jnp.array, shape (N,)
     """
+    # a q = 0 row reads the stand-in timing (signal_models._q0): its Karger signal is 1 whatever its stated timing
+    delta, Delta = q0_safe_pgse_jax(bvalues, delta, Delta)
     t_d = jexchange.diffusion_time(delta, Delta)          # (N,)
 
     cos_theta = jnp.sum(gradient_directions * mu_cart, axis=-1)   # (N,)
@@ -77,6 +83,8 @@ def karger_isotropic_signal(bvalues, delta, Delta, D1, D2, f, kappa):
     f       : scalar, intra-compartment volume fraction
     kappa   : scalar, exchange rate in s^-1
     """
+    # a q = 0 row reads the stand-in timing (signal_models._q0): its Karger signal is 1 whatever its stated timing
+    delta, Delta = q0_safe_pgse_jax(bvalues, delta, Delta)
     t_d = jexchange.diffusion_time(delta, Delta)
     Ri = bvalues * D1
     Re = bvalues * D2

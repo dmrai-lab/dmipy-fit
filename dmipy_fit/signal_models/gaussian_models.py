@@ -8,6 +8,7 @@ import numpy as np
 from dmipy_analytic import gaussian
 
 from ..utils import utils
+from ._q0 import q0_safe_pgse
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import (
     IsotropicSignalModelProperties, AnisotropicSignalModelProperties)
@@ -384,7 +385,9 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
         mu_cart = utils.unitsphere2cart_1d(mu)
 
         # time-dependent perpendicular diffusivity per measurement, from the PGSE timing, then the zeppelin of that
-        # diffusivity under the b-tensor (a pulsed gradient or a tensor-valued encoding)
+        # diffusivity under the b-tensor (a pulsed gradient or a tensor-valued encoding). A q = 0 row has no
+        # diffusion time: it reads the stand-in timing, so its attenuation is exp(-0) = 1 whatever its stated timing.
+        delta, Delta = q0_safe_pgse(acquisition_scheme.bvalues, delta, Delta)
         D_perp = gaussian.time_dependent_diffusivity(lambda_inf, A, delta, Delta)
         return gaussian.zeppelin_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par, D_perp)
 

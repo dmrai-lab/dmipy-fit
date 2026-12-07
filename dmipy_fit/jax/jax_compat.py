@@ -48,12 +48,17 @@ def scheme_to_jax(acquisition_scheme):
     }
     if s.qvalues is not None:
         out['qvalues'] = jnp.array(s.qvalues)
-    if s.delta is not None:
-        out['delta'] = jnp.array(s.delta)
-    if s.Delta is not None:
-        out['Delta'] = jnp.array(s.Delta)
+    # The per-row diffusion timings, with the q = 0 rows on the stand-in timing (signal_models._q0): a b = 0 row
+    # has no diffusion time, so no forward reads its stated delta / Delta / tau (NaN or absurd there gives the
+    # same signal as a sane value: attenuation 1).
+    from ..signal_models._q0 import Q0_TAU, q0_safe, q0_safe_pgse
+    delta, Delta = q0_safe_pgse(s.bvalues, s.delta, s.Delta)
+    if delta is not None:
+        out['delta'] = jnp.array(delta)
+    if Delta is not None:
+        out['Delta'] = jnp.array(Delta)
     if s.tau is not None:
-        out['tau'] = jnp.array(s.tau)
+        out['tau'] = jnp.array(q0_safe(s.bvalues, s.tau, Q0_TAU))
     if hasattr(s, 'gradient_strengths') and s.gradient_strengths is not None:
         out['gradient_strengths'] = jnp.array(s.gradient_strengths)
     if s.TE is not None:

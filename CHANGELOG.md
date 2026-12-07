@@ -25,6 +25,13 @@
   shell table of the parity schemes is unchanged. dmipy-fit's own code is unchanged. Requires dmipy-replay >= 0.3.4,
   which also fixes 0.3.2's NaN timings on b = 0 rows.
 
+- **A b = 0 measurement no longer reads its gradient timing.** A row with no diffusion weighting has no diffusion
+  time, so its signal is the model's b = 0 value whatever `delta` / `Delta` the acquisition states on that row. Before,
+  a reader that stated NaN timing on the b = 0 rows turned the signal of the whole scheme into NaN for the temporal
+  zeppelin (`G3TemporalZeppelin`), the Gaussian-phase cylinder (`C4`), the Kärger exchange models and NEXI, in NumPy
+  and in JAX, and every composite built on them. Those forwards now evaluate their b = 0 rows on a fixed stand-in timing;
+  every other output is unchanged, bit for bit.
+
 ## 3.1.0 - 2026-12-07
 
 In plain words: dmipy-fit can now fit water exchange between compartments the way the published permeability analyses do. Three things that were on main but not released come out together: the NEXI model with exchange (`X1NEXI`), filter-exchange imaging (`FEXIApparentExchange`, the apparent exchange rate from a FEXI acquisition), and two solvers for exchange fits, a multi-start SciPy least-squares fit and a batched Levenberg-Marquardt fit, each keeping the best of a fixed set of starts. The JAX forward models now handle fixed volume fractions and chained parameter links. dmipy-fit 3.1.0 accepts dmipy-replay 0.3 (the bound is now `>=0.2,<0.4`).

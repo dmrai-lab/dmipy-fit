@@ -41,6 +41,7 @@ __all__ = [
 ]
 
 from ..core.constants import DIFFUSIVITY_SCALING
+from ._q0 import q0_safe_pgse
 
 
 class CompartmentSignalDomainError(ValueError):
@@ -419,7 +420,9 @@ class X0GeneralizedKarger(DistributedModel, AnisotropicSignalModelProperties):
             return E_out
 
         else:
-            # Fast path: no relaxation, instantaneous RF → scalar eigenvalue formula
+            # Fast path: no relaxation, instantaneous RF → scalar eigenvalue formula. A q = 0 row (zero exponents)
+            # reads the stand-in timing: its Karger signal is 1 whatever its stated delta / Delta.
+            delta, Delta = q0_safe_pgse(acquisition_scheme.bvalues, delta, Delta)
             return exchange.karger(R1, R2, kappa, f, exchange.diffusion_time(delta, Delta))
 
     # ------------------------------------------------------------------
@@ -572,6 +575,8 @@ class X1NEXI(ModelProperties, IsotropicSignalModelProperties):
             raise ValueError('NEXI requires PGSE delta and Delta')
         b, delta, big_delta = np.broadcast_arrays(
             acquisition_scheme.bvalues, acquisition_scheme.delta, acquisition_scheme.Delta)
+        # a q = 0 row reads the stand-in timing: its Karger signal is 1 at every node, whatever its stated timing
+        delta, big_delta = q0_safe_pgse(b, delta, big_delta)
         directions = np.column_stack([
             np.sqrt(1. - self.cos_theta**2), np.zeros(64), self.cos_theta])
         parameters = {
