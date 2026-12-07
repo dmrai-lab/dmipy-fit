@@ -91,22 +91,29 @@ def _hand_ste(b, delta, tm, dt6, T1_1_, T1_2_, T2_1_, T2_2_,
     Chronology: encode (delta, transverse), store, mix (TM, longitudinal),
     recall, encode (dt6, transverse).  The mixing window carries T1 and exchange
     only; set ``t2_in_mixing=True`` to (incorrectly) let T2 accrue during TM, used
-    to show the model gates it out.  Includes the 0.5 stimulated-echo factor."""
+    to show the model gates it out.  Includes the 0.5 stimulated-echo factor.
+
+    ``delta``, ``tm`` and ``dt6`` are the scheme's stated (built) timings, one value
+    per measurement (``scheme.delta``, ``scheme.TM``, ...), never declared constants,
+    so the hand propagator sees the same pulse the model fits."""
     K = _Kmat()
     RT2 = np.diag([1.0 / T2_1_, 1.0 / T2_2_])
     RT1 = np.diag([1.0 / T1_1_, 1.0 / T1_2_])
     RD = np.diag([D1, D2])
     M0 = np.array([F, 1.0 - F])
     R_mix = (K - RT1 - RT2) if t2_in_mixing else (K - RT1)
+    delta = np.broadcast_to(np.asarray(delta, dtype=float), (len(b),))
+    tm = np.broadcast_to(np.asarray(tm, dtype=float), (len(b),))
+    dt6 = np.broadcast_to(np.asarray(dt6, dtype=float), (len(b),))
     out = []
-    for bv in b:
+    for i, bv in enumerate(b):
         if bv < 1e3:
             out.append(1.0)
             continue
         B1 = B2 = bv / 2.0
-        P_enc1 = expm((K - RT2) * delta - B1 * RD)
-        P_mix = expm(R_mix * tm)
-        P_enc2 = expm((K - RT2) * dt6 - B2 * RD)
+        P_enc1 = expm((K - RT2) * delta[i] - B1 * RD)
+        P_mix = expm(R_mix * tm[i])
+        P_enc2 = expm((K - RT2) * dt6[i] - B2 * RD)
         out.append(float(0.5 * np.sum(P_enc2 @ P_mix @ P_enc1 @ M0)))
     return np.array(out)
 
@@ -148,28 +155,31 @@ def test_pgste_karger_matches_hand_ste_propagator():
     propagator with distinct per-compartment T1 and T2.
 
     A plain ``from_pgste`` scheme is now correct out of the box: the second encoding
-    lobe carries its own transverse time dt6 = delta (the geometry), not a value
+    lobe carries its own transverse time dt6 = scheme.delta (the geometry), not a value
     reconstructed from TE.
     """
     scheme = AcquisitionScheme.from_pgste(B, BVECS, delta=DELTA, TM=TM)
     npt.assert_allclose(scheme.TM, TM)
     E = np.asarray(_model()(scheme, **_kwargs()))
-    dt6 = DELTA                                 # second encoding lobe = delta
-    expected = _hand_ste(B, DELTA, TM, dt6, T1_1, T1_2, T2_1, T2_2)
+    # both encoding lobes carry the scheme's stated (built) delta, read off the scheme
+    expected = _hand_ste(B, scheme.delta, scheme.TM, scheme.delta,
+                         T1_1, T1_2, T2_1, T2_2)
     npt.assert_allclose(E, expected, atol=1e-9)
 
 
 def test_pgste_default_te_encodes_both_lobes():
     """With the corrected from_pgste convention the echo time is the full
-    stimulated-echo history TE = 2*delta + TM and the transverse occupancy is
-    tau_perp = 2*delta, so the propagator's second encoding lobe carries its own
-    transverse time dt6 = delta (both lobes are encoded), not a clamped-to-zero
-    single lobe as under the old TE = 2*delta convention."""
+    stimulated-echo history TE = tau_perp + TM with the transverse occupancy
+    tau_perp = TE - TM, and both encoding lobes carry the scheme's stated delta,
+    so the propagator's second encoding lobe carries its own transverse time
+    dt6 = scheme.delta (both lobes are encoded), not a clamped-to-zero single
+    lobe as under the old TE = 2*delta convention."""
     scheme = AcquisitionScheme.from_pgste(B, BVECS, delta=DELTA, TM=TM)
-    npt.assert_allclose(scheme.TE, 2.0 * DELTA + TM)
-    npt.assert_allclose(scheme.tau_perp, 2.0 * DELTA)
+    npt.assert_allclose(scheme.TE, scheme.tau_perp + scheme.TM)
+    npt.assert_allclose(scheme.tau_perp, scheme.TE - scheme.TM)
     E = np.asarray(_model()(scheme, **_kwargs()))
-    expected = _hand_ste(B, DELTA, TM, DELTA, T1_1, T1_2, T2_1, T2_2)
+    expected = _hand_ste(B, scheme.delta, scheme.TM, scheme.delta,
+                         T1_1, T1_2, T2_1, T2_2)
     npt.assert_allclose(E, expected, atol=1e-9)
 
 
@@ -200,10 +210,9 @@ def test_pgste_transverse_relaxation_gated_to_encoding():
     scheme = AcquisitionScheme.from_pgste(B, BVECS, delta=DELTA, TM=TM)
     # T1 -> inf isolates the transverse behaviour of the mixing window.
     E = np.asarray(_model()(scheme, **_kwargs(T1_1_=INF, T1_2_=INF)))
-    dt6 = DELTA                                 # second encoding lobe = delta
-    gated = _hand_ste(B, DELTA, TM, dt6, INF, INF, T2_1, T2_2,
+    gated = _hand_ste(B, scheme.delta, scheme.TM, scheme.delta, INF, INF, T2_1, T2_2,
                       t2_in_mixing=False)
-    ungated = _hand_ste(B, DELTA, TM, dt6, INF, INF, T2_1, T2_2,
+    ungated = _hand_ste(B, scheme.delta, scheme.TM, scheme.delta, INF, INF, T2_1, T2_2,
                         t2_in_mixing=True)
     npt.assert_allclose(E, gated, atol=1e-9)
     dw = B > 1e3

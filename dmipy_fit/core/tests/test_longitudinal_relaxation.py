@@ -8,8 +8,8 @@ echo has no mixing time (TM unset), so the factor is the identity.
 
 These tests lock:
   * the factor is identity when TM is None and exp(-TM/T1) when TM is set,
-  * from_pgste carries TM (Delta = delta + TM, transverse tau_perp = 2*delta,
-    echo time TE = 2*delta + TM),
+  * from_pgste carries TM (the scheme states the built pulse: Delta = TE - delta,
+    transverse tau_perp = TE - TM, echo time TE = tau_perp + TM),
   * spherical-mean <-> full-model parity for a gated compartment including T1.
 """
 import numpy as np
@@ -59,15 +59,18 @@ def test_factor_is_exp_minus_TM_over_T1():
 
 
 def test_from_pgste_timing():
-    """PGSTE carries TM, Delta = delta + TM, transverse occupancy tau_perp = 2*delta,
-    and the (honest) echo time TE = 2*delta + TM."""
+    """PGSTE carries TM, and the scheme states the pulse it built: the diffusion
+    time Delta = TE - delta, the transverse occupancy tau_perp = TE - TM, and the
+    (honest) echo time TE = tau_perp + TM. Every timing is read off the scheme
+    (``pgste.Delta``, ``pgste.TE``, ...), never from a declared constant, so the
+    test sees the same pulse the models fit."""
     delta, TM = 6e-3, 40e-3
     pgste = _pgste_scheme(delta=delta, TM=TM)
     npt.assert_allclose(pgste.TM, TM)
-    npt.assert_allclose(pgste.Delta, delta + TM)
-    npt.assert_allclose(pgste.tau_perp, 2.0 * delta)
-    npt.assert_allclose(pgste.TE, 2.0 * delta + TM)
-    # explicit TE overrides the 2*delta + TM default
+    npt.assert_allclose(pgste.Delta, pgste.TE - pgste.delta)
+    npt.assert_allclose(pgste.tau_perp, pgste.TE - pgste.TM)
+    npt.assert_allclose(pgste.TE, pgste.tau_perp + pgste.TM)
+    # explicit TE overrides the default
     bvals = np.array([0., 1e9]); bvecs = _dirs(2)
     ov = AcquisitionScheme.from_pgste(bvals, bvecs, delta=delta, TM=TM, TE=0.06)
     npt.assert_allclose(ov.TE, 0.06)

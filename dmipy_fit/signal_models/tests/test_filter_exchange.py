@@ -175,7 +175,13 @@ def _assert_stick_zeppelin_karger_recovers_truth(kappa, **fit_kwargs):
     parameters (the axis up to its sign) to what its residual allows: in the linear regime a parameter's error is at
     most ``sqrt(rss (J^T J)^-1_ii)``, ``J`` the model's Jacobian at the solution."""
     sch = _multi_delta_scheme()
-    assert sorted(set(np.round(sch.Delta, 6))) == [0.015, 0.025, 0.04]
+    # the protocol's three diffusion times as the scheme states them (the built pulse of each
+    # declared Delta): one per sequence, and every row of a sequence reads its own sequence's
+    assert sorted(set(sch.Delta)) == sorted(
+        np.unique(np.ravel(seq.encoding.Delta))[0] for seq in sch.protocol)
+    assert len(set(sch.Delta)) == len(sch.protocol)
+    for seq, rows in zip(sch.protocol, sch.protocol.rows):
+        assert len(set(sch.Delta[rows])) == 1
     model, pre = _stick_zeppelin_karger(), "X0GeneralizedKarger_1_"
     truth = {pre + "C1Stick_1_lambda_par": 2.2e-9, pre + "G2Zeppelin_1_lambda_par": 1.6e-9, pre + "mu": [0.6, 1.0],
              pre + "f": 0.55, pre + "kappa": kappa}

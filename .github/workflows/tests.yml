@@ -11,7 +11,7 @@ env:
   # CI installs each dependency from the release commit this revision is tested against: dmipy-sim v3.0.1, dmipy-replay
   # v0.3.1 and dmipy-analytic v3.1.0, all three on PyPI, so the pinned commits are exactly what `pip install` resolves.
   DMIPY_SIM_REF: 62ffbea1512a4be0062233dcee391b6c5d51aeaf        # v3.0.1
-  DMIPY_REPLAY_REF: cf859329cda095ea730498e80b6783461acbb7fa     # v0.3.1
+  DMIPY_REPLAY_REF: 4d74c3b2e60a56a907cf768ce0f28fe1b05baecc     # v0.3.4
   DMIPY_ANALYTIC_REF: 38120713501708f7f59a26916a2311123d5798b1   # v3.1.0
 
 jobs:

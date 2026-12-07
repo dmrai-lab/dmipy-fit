@@ -2,7 +2,11 @@
 
 Reference: ``fixtures/exchange_fit_reference.json``, frozen from an independent reference implementation of the
 same fits (not distributed; regenerating needs that implementation), on a small fixed synthetic dataset with
-noise. The library must find the same minimum.
+noise. The library must find the same minimum. That data was synthesized on the DECLARED timing constants
+(``delta = 0.009``, ``Delta = 0.02 / 0.029 / 0.039 / 0.049`` s) with the analytic (waveform-free) model, so the
+equivalence fits in (b) below use the waveform-free scheme :func:`acquisition_scheme_from_bvalues`, which states
+those declared timings as given; the recovery fits in (a) generate their signal from the scheme they fit and take
+its timings from it.
 
 Tolerances
 ----------
@@ -40,6 +44,16 @@ def nexi_scheme():
     b = np.r_[0.0, [bb for _ in n["Delta"] for bb in n["bvalues"]]]
     Dl = np.r_[n["Delta"][0], [d for d in n["Delta"] for _ in n["bvalues"]]]
     return AcquisitionScheme.from_pgse(b, np.tile([1.0, 0, 0], (len(b), 1)), n["delta"], Dl)
+
+
+def nexi_reference_scheme():
+    """The waveform-free scheme the frozen reference was synthesized on: it states the DECLARED ``delta``/``Delta``
+    as given (``scheme.delta``, ``scheme.Delta``), not the lobes a built pulse would play."""
+    from dmipy_fit.core.acquisition_scheme import acquisition_scheme_from_bvalues
+    n = SETUP["nexi"]
+    b = np.r_[0.0, [bb for _ in n["Delta"] for bb in n["bvalues"]]]
+    Dl = np.r_[n["Delta"][0], [d for d in n["Delta"] for _ in n["bvalues"]]]
+    return acquisition_scheme_from_bvalues(b, np.tile([1.0, 0, 0], (len(b), 1)), n["delta"], Dl)
 
 
 def fexi_scheme():
@@ -171,7 +185,7 @@ def test_fexi_recovers():
 def test_multistart_least_squares_equals_reference():
     r = REF["two_site_lsq"]
     m = two_site_model()
-    fit = multistart_least_squares(m, nexi_scheme(), np.array(r["data"]))
+    fit = multistart_least_squares(m, nexi_reference_scheme(), np.array(r["data"]))
     assert fit.parameter_names == r["names"]
     assert_same(m, fit.x, r["x"], fit.sum_of_squares, r["ss"])
 
@@ -182,7 +196,7 @@ def test_levenberg_marquardt_equals_reference(key):
     from dmipy_fit.jax.levenberg_marquardt import levenberg_marquardt_fit
     r = REF[key + "_lm"]
     m = MODELS[key]()
-    fit = levenberg_marquardt_fit(m, nexi_scheme(), np.array(r["data"]), iterations=r["iterations"])
+    fit = levenberg_marquardt_fit(m, nexi_reference_scheme(), np.array(r["data"]), iterations=r["iterations"])
     assert_same(m, fit.x, r["x"], fit.sum_of_squares, r["ss"])
 
 
