@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Pulsed-gradient signals now use the timings dmipy-replay 0.3.4 states: the built pulse.** dmipy-replay 0.3.4 states
+  every row's delta and Delta as the pulse it actually built (for example 11.937 / 31.982 ms for a declared 12 / 32 ms
+  pulse at the reader's step), with one value per declared pulse, b = 0 rows included, so shells keep their grouping and
+  order. Forwards that read delta or Delta (the restricted, time-dependent and exchange models, and the composites built
+  on them) move by up to 3.4e-3 in the signal; 126 parity outputs are re-baselined under the 0.3.4 stack, and every
+  shell table of the parity schemes is unchanged. dmipy-fit's own code is unchanged. Requires dmipy-replay >= 0.3.4,
+  which also fixes 0.3.2's NaN timings on b = 0 rows.
+
 ## 3.1.0 - 2026-12-07
 
 In plain words: dmipy-fit can now fit water exchange between compartments the way the published permeability analyses do. Three things that were on main but not released come out together: the NEXI model with exchange (`X1NEXI`), filter-exchange imaging (`FEXIApparentExchange`, the apparent exchange rate from a FEXI acquisition), and two solvers for exchange fits, a multi-start SciPy least-squares fit and a batched Levenberg-Marquardt fit, each keeping the best of a fixed set of starts. The JAX forward models now handle fixed volume fractions and chained parameter links. dmipy-fit 3.1.0 accepts dmipy-replay 0.3 (the bound is now `>=0.2,<0.4`).

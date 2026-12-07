@@ -24,7 +24,7 @@ requires-python = ">=3.10"
 dependencies = [
     "dmipy-analytic[special]>=3.1,<4",  # the closed forms of the signal: the Gaussian, restricted, exchange and relaxation equations, the matrix method, the orientation kernels, GAMMA
     "dmipy-sim>=3.0.1,<4",      # the forward engine: the replay packs, the substrate catalogue
-    "dmipy-replay>=0.3.1,<0.4",  # the acquisition object, its builders, the gradient conversions, the pack reader
+    "dmipy-replay>=0.3.4,<0.4",  # the acquisition object, its builders, the gradient conversions, the pack reader
     "numpy>=2.0",
     "scipy>=1.11",
     "packaging>=23.0",
