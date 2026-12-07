@@ -8,14 +8,11 @@ on:
   workflow_dispatch:
 
 env:
-  # The 3.0 line is not on PyPI yet (dmipy-sim 3.0, dmipy-replay 0.2, dmipy-analytic 3.0): CI installs each from the
-  # commit this revision was tested against (dmipy-sim: main at the merge of dmipy-sim#897; dmipy-replay: the head of the
-  # FEXI builder's pull request, on main at the merge of dmipy-replay#31; dmipy-analytic: the head of the FEXI forms' pull
-  # request, on main at the merge of dmipy-analytic#15). Drop all three when the releases land and `pip install`
-  # resolves them from PyPI instead.
-  DMIPY_SIM_REF: 57ea939363e4a7f5ed7fddf7c1c3d2ef041683bc
-  DMIPY_REPLAY_REF: f36834867d19240d609ce8a9a21426b389d6a92a   # the v0.3.0 release (on PyPI), which the 3.1.0 bound <0.4 admits
-  DMIPY_ANALYTIC_REF: f115d52e1529617d5f86dd0c2b504400bac21087
+  # CI installs each dependency from the release commit this revision is tested against: dmipy-sim v3.0.1, dmipy-replay
+  # v0.3.1 and dmipy-analytic v3.1.0, all three on PyPI, so the pinned commits are exactly what `pip install` resolves.
+  DMIPY_SIM_REF: 62ffbea1512a4be0062233dcee391b6c5d51aeaf        # v3.0.1
+  DMIPY_REPLAY_REF: cf859329cda095ea730498e80b6783461acbb7fa     # v0.3.1
+  DMIPY_ANALYTIC_REF: 38120713501708f7f59a26916a2311123d5798b1   # v3.1.0
 
 jobs:
   parity:
