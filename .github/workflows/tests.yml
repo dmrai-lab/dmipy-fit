@@ -59,6 +59,12 @@ jobs:
                       "dmipy-analytic[special,jax] @ git+https://github.com/dmrai-lab/dmipy-analytic@${DMIPY_ANALYTIC_REF}" \
                       "jax[cpu]" jaxopt scipy packaging
           pip install --no-deps -e .
+      - name: Verify pinned installs
+        run: >-
+          python -I ci/check_pinned_installs.py
+          "dmipy-sim=${DMIPY_SIM_REF}"
+          "dmipy-replay=${DMIPY_REPLAY_REF}"
+          "dmipy-analytic=${DMIPY_ANALYTIC_REF}"
 
       - name: The CPU features numpy dispatches on
         run: python -c "import numpy; numpy.show_config()" | sed -n '/SIMD/,$p'
@@ -98,6 +104,12 @@ jobs:
                       "dipy>=1.7" "scipy>=1.10" "packaging>=23.0" pytest pytest-cov nbmake jupytext
           # the torch CSD solver is checked against the JAX one (dmipy-fit#37): the CPU wheel
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify pinned installs
+        run: >-
+          python -I ci/check_pinned_installs.py
+          "dmipy-sim=${DMIPY_SIM_REF}"
+          "dmipy-replay=${DMIPY_REPLAY_REF}"
+          "dmipy-analytic=${DMIPY_ANALYTIC_REF}"
 
       - name: Run tests
         run: |
