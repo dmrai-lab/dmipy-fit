@@ -16,8 +16,9 @@
   exponent is now the cylinder's own coefficient tensor at its finite relaxation times
   (`cylinder_models.perpendicular_exponent_tensor`), equal to the direct Gaussian phase for any axis to round-off.
   `C4.signal_lm` (and so `SD1WatsonDistributed([C4()])` on a waveform scheme) changes accordingly; `C1Stick` and
-  `G2Zeppelin` `signal_lm` are unchanged at their default order, and their dispersed waveform signal now uses the
-  derived order (changes of at most the tolerance). `C4.__call__` on a rotating waveform and `signal_from_gamma_lm`
+  `G2Zeppelin` `signal_lm` are unchanged at their default order; their dispersed waveform signal now uses the derived
+  order too, so it moves by the former truncation error (on the trapezoid OGSE above, a dispersed stick by up to
+  1.5e-2 in the signal, a zeppelin by under 3e-6). `C4.__call__` on a rotating waveform and `signal_from_gamma_lm`
   still use the fast-eigenmode form.
 
 - **Tests now take the pulse timings from the scheme they fit.** Fourteen tests that built their reference, synthetic
