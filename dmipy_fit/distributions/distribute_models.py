@@ -6,6 +6,7 @@ import numpy as np
 
 from . import distributions
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
+from ..utils.sh_analytical import MIN_TRUNCATION_TOLERANCE, watson_truncation_bound
 from ..utils.spherical_convolution import sh_convolution
 from ..utils.utils import T1_tortuosity, add_linked_parameters, parameter_equality
 
@@ -17,6 +18,10 @@ __all__ = [
     'DD2PoissonDistributed',
     'ReturnFixedValue'
 ]
+
+
+# the default tolerance (absolute, on the attenuation) of the Watson truncation bound of a waveform scheme
+DEFAULT_SH_TOLERANCE = 1e-4
 
 
 class DistributedModel:
@@ -458,6 +463,54 @@ class DistributedModel:
             E += volume_fraction * model(acquisition_scheme, **parameters)
         return E
 
+    # --- the harmonic order of the waveform path -----------------------------------------------------------
+    # A Watson density is truncated at order L and the kernel with it; the error of that truncation is bounded
+    # (``watson_truncation_bound``) and L is the smallest of 4, 8, ..., ``_WAVEFORM_L_MAX_CEILING`` whose bound is
+    # within ``sh_tolerance`` for every measurement. Other distributions have no such bound here and keep the
+    # order 8 their waveform path always used.
+    l_max = None
+    sh_tolerance = DEFAULT_SH_TOLERANCE
+    _LEGACY_WAVEFORM_L_MAX = 8
+    _WAVEFORM_L_MAX_CEILING = 40   # beyond ~48 the closed-form kernel coefficients lose accuracy
+
+    def _waveform_dispersed_signal(self, model_name, model, acquisition_scheme, parameters,
+                                   distribution_parameters, odf_lm):
+        """``int E(n) w(n) dOmega`` of one compartment on a waveform scheme: ``E_lm . w_lm`` at the order the
+        distribution requires (see above)."""
+        if not isinstance(self.distribution, distributions.SD1Watson):
+            E_lm = model.signal_lm(acquisition_scheme, l_max=self._LEGACY_WAVEFORM_L_MAX, **parameters)
+            n = min(E_lm.shape[1], len(odf_lm))
+            return E_lm[:, :n] @ odf_lm[:n]
+        if not hasattr(model, 'signal_squared_integral'):
+            raise AttributeError(
+                "Model '{}' does not implement signal_squared_integral(), which the truncation bound of the "
+                "Watson waveform path needs.".format(model_name))
+        kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+        sq = model.signal_squared_integral(acquisition_scheme, **parameters)
+        tol = self.sh_tolerance
+        if self.l_max is not None:
+            candidates = [self.l_max]
+        else:
+            candidates = range(4, self._WAVEFORM_L_MAX_CEILING + 1, 4)
+        bound = np.inf
+        for L in candidates:
+            E_lm = model.signal_lm(acquisition_scheme, l_max=L, **parameters)
+            bound = float(np.max(watson_truncation_bound(E_lm, sq, kappa, L)))
+            if bound <= tol:
+                odf = np.asarray(self.distribution.spherical_harmonics_representation(
+                    sh_order=L, **distribution_parameters), dtype=np.float64)
+                return E_lm @ odf
+        if self.l_max is not None:
+            raise ValueError(
+                "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
+                "raise l_max (up to {}) or the tolerance.".format(
+                    type(self).__name__, self.l_max, tol, model_name, kappa, bound, self._WAVEFORM_L_MAX_CEILING))
+        raise ValueError(
+            "{}: no l_max up to {} meets sh_tolerance={:g} for '{}' at kappa={:.4g} (bound {:.3g} at l_max={}); "
+            "relax the tolerance or use a smaller kappa.".format(
+                type(self).__name__, self._WAVEFORM_L_MAX_CEILING, tol, model_name, kappa, bound,
+                self._WAVEFORM_L_MAX_CEILING))
+
     def sh_convolved_model(self, acquisition_scheme, **kwargs):
         """
         The spherical harmonics convolved function call for spherically
@@ -538,9 +591,9 @@ class DistributedModel:
                 else:
                     volume_fraction = remaining_volume_fraction
 
-                E_lm = model.signal_lm(acquisition_scheme, **parameters)
-                n = min(E_lm.shape[1], len(odf_lm))
-                S = E_lm[:, :n] @ odf_lm[:n]   # (n_m,)
+                S = self._waveform_dispersed_signal(
+                    model_name, model, acquisition_scheme, parameters,
+                    distribution_parameters, odf_lm)   # (n_m,)
 
                 T2 = parameters.get('T2')
                 if (T2 is not None
@@ -788,10 +841,28 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         list of models to be Watson-dispersed.
     parameters_links: list of length 1 or more,
         deprecated for testing use only.
+    sh_tolerance: float,
+        on a waveform (OGSE, b-tensor) scheme the dispersed signal is the inner product of the kernel's and the
+        Watson density's harmonics, truncated at an order ``l_max``. The error of that truncation is bounded
+        (``utils.sh_analytical.watson_truncation_bound``: Cauchy-Schwarz on the orders above ``l_max``) and
+        ``l_max`` is the smallest of 4, 8, ..., 40 whose bound is within ``sh_tolerance`` (an absolute
+        attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Not below
+        ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``.
+    l_max: int or None,
+        an even order to use instead of the derived one; refused, by name, where its bound exceeds
+        ``sh_tolerance``.
     """
     _model_type = 'SphericalDistributedModel'
 
-    def __init__(self, models, parameter_links=None):
+    def __init__(self, models, parameter_links=None, *, sh_tolerance=DEFAULT_SH_TOLERANCE, l_max=None):
+        if not sh_tolerance >= MIN_TRUNCATION_TOLERANCE:
+            raise ValueError(
+                "SD1WatsonDistributed: sh_tolerance={!r} is below {:g}, the smallest the truncation bound "
+                "resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
+        if l_max is not None and (int(l_max) != l_max or l_max < 0 or l_max % 2):
+            raise ValueError("SD1WatsonDistributed: l_max must be a non-negative even integer, got {!r}".format(l_max))
+        self.sh_tolerance = float(sh_tolerance)
+        self.l_max = None if l_max is None else int(l_max)
         self.models = models
         self._set_required_acquisition_parameters()
         self._check_for_double_model_class_instances()

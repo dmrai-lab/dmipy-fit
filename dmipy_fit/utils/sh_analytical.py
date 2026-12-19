@@ -32,7 +32,7 @@ NeuroImage 37(2):474-488.
 import math
 
 import numpy as np
-from scipy.special import erfi, erf
+from scipy.special import dawsn, erfi, erf
 from dmipy_analytic.harmonics import wigner_blocks
 
 __all__ = [
@@ -40,6 +40,9 @@ __all__ = [
     'gaussian_signal_lm',
     'gaussian_J_l',
     'gaussian_kernel_rh',
+    'gaussian_kernel_squared_integral',
+    'watson_tail_energy',
+    'watson_truncation_bound',
 ]
 
 
@@ -327,3 +330,75 @@ def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
     rh = (2.0 * np.pi * np.sqrt((2 * l_vals + 1) / (4.0 * np.pi))
           * exp_factor * J)
     return rh
+
+
+# ============================================================================
+# Truncation of the spherical-harmonic inner product of a kernel with a Watson ODF
+# ============================================================================
+
+def gaussian_kernel_squared_integral(M_l2, pre_factor):
+    r"""``\int E^2 d\Omega`` of the Gaussian kernel ``E(n) = pre_factor * exp(-n^T M_l2 n)``.
+
+    ``E^2`` is the same kind of kernel (``M_l2 -> 2 M_l2``, ``pre_factor -> pre_factor**2``), and its integral is
+    ``sqrt(4 pi)`` times its order-0 coefficient.
+    """
+    return math.sqrt(4.0 * math.pi) * float(
+        gaussian_signal_lm(2.0 * np.asarray(M_l2, dtype=np.float64), float(pre_factor) ** 2, l_max=0)[0])
+
+
+def watson_tail_energy(kappa, l_max, l_top=160, n_nodes=400):
+    r"""``W(L) = \sum_{l > L} \sum_m w_{lm}^2``: the squared norm of the part of the Watson density
+    ``w = exp(kappa (mu.n)^2) / Z`` (``\int w d\Omega = 1``) above harmonic order ``l_max``.
+
+    A rotation leaves each order's norm unchanged, so with ``mu`` along z only the zonal coefficients count,
+    ``w_{l0} = sqrt((2l+1)/(4 pi)) 2 pi \int_{-1}^{1} P_l(t) exp(kappa t^2) dt / Z``, summed directly over the even
+    orders ``L < l <= l_top`` (Gauss-Legendre on ``t``, exact for these entire integrands; ``Z = 4 pi I(kappa)``).
+    Summing the tail, not subtracting the head from ``\int w^2``, keeps it accurate far below 1e-8.
+    """
+    from scipy.special import eval_legendre
+    kappa = float(kappa)
+    orders = np.arange(int(l_max) + 2, l_top + 1, 2)
+    if orders.size == 0:
+        return 0.0
+    t, wt = np.polynomial.legendre.leggauss(n_nodes)
+    # exp(kappa (t^2 - 1)) with Z e^{-kappa} = 4 pi dawsn(sqrt(kappa)) / sqrt(kappa): no overflow at large kappa
+    z_scaled = 4.0 * math.pi * (float(dawsn(math.sqrt(kappa))) / math.sqrt(kappa) if kappa > 1e-8 else 1.0)
+    J = np.array([np.sum(wt * eval_legendre(l, t) * np.exp(kappa * (t ** 2 - 1.0))) for l in orders])
+    w_l0 = np.sqrt((2.0 * orders + 1.0) / (4.0 * math.pi)) * 2.0 * math.pi * J / z_scaled
+    return float(np.sum(w_l0 ** 2))
+
+
+def watson_truncation_bound(E_lm, E_squared_integral, kappa, l_max):
+    r"""A bound, per measurement, on the error of truncating ``S = \int E w d\Omega = sum_lm E_lm w_lm`` at order
+    ``l_max``, for a Watson density ``w`` of concentration ``kappa``.
+
+    Cauchy-Schwarz on the orders above ``l_max``: ``|S - S_L| <= sqrt(W(L) R(L))`` with ``W(L)`` =
+    :func:`watson_tail_energy` and ``R(L) = \int E^2 d\Omega - \sum_{l <= L} \sum_m E_lm^2`` (Parseval). It holds for
+    any square-integrable kernel and needs only ``E_lm`` up to ``l_max`` and ``\int E^2``.
+
+    Parameters
+    ----------
+    E_lm : ndarray, shape (n_m, (l_max + 1) (l_max + 2) / 2)
+        The kernel's Tournier coefficients up to order ``l_max``.
+    E_squared_integral : array_like, shape (n_m,)
+        ``\int E^2 d\Omega`` of each measurement.
+
+    Returns
+    -------
+    bound : ndarray, shape (n_m,)
+
+    The remainder ``R`` is a difference of two numbers of order one, so the bound has a floor of about
+    ``sqrt(W 64 eps int E^2)`` ~ 1e-7 from round-off; a tolerance below :data:`MIN_TRUNCATION_TOLERANCE` is not resolvable.
+    """
+    E_lm = np.atleast_2d(np.asarray(E_lm, dtype=np.float64))
+    n_coef = (int(l_max) + 1) * (int(l_max) + 2) // 2
+    if E_lm.shape[1] != n_coef:
+        raise ValueError(f"E_lm has {E_lm.shape[1]} coefficients per measurement, l_max={l_max} needs {n_coef}")
+    total = np.asarray(E_squared_integral, dtype=np.float64)
+    # the Parseval remainder is a difference of order-one sums: add its float64 rounding allowance
+    remainder = np.maximum(total - np.sum(E_lm ** 2, axis=1), 0.0) + 64.0 * np.finfo(np.float64).eps * total
+    return np.sqrt(watson_tail_energy(kappa, l_max) * remainder)
+
+
+# the smallest truncation tolerance the Parseval remainder resolves in float64 (a difference of two order-one sums)
+MIN_TRUNCATION_TOLERANCE = 1e-7

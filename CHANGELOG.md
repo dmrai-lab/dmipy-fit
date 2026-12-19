@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Two
+  faults made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9
+  m^2/s: -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).
+  (1) `signal_lm` expanded at a fixed order 8, which converges at kappa = 16 only near 20. The order is now an
+  argument (`signal_lm(scheme, l_max=...)`) and, in `SD1WatsonDistributed(models, sh_tolerance=1e-4, l_max=None)`, is
+  derived: the smallest of 4, 8, ..., 40 at which a Cauchy-Schwarz bound on the truncated orders
+  (`utils.sh_analytical.watson_truncation_bound`) is within `sh_tolerance`; a requested `l_max` that cannot meet it, or
+  a kappa no order up to 40 resolves, is refused by name. The Bingham waveform path keeps order 8 (no bound there).
+  (2) The cylinder's exponent was expanded in its fast-eigenmode limit (`C int G^2 dt`, valid when the slowest mode
+  relaxes within the waveform's time scale). It is exactly of order two in the axis, so the order was never the cause
+  (`gamma_lm` has no order to truncate); the limit was: 7 % of the exponent at 300 mT/m for a 5 um cylinder. The
+  exponent is now the cylinder's own coefficient tensor at its finite relaxation times
+  (`cylinder_models.perpendicular_exponent_tensor`), equal to the direct Gaussian phase for any axis to round-off.
+  `C4.signal_lm` (and so `SD1WatsonDistributed([C4()])` on a waveform scheme) changes accordingly; `C1Stick` and
+  `G2Zeppelin` `signal_lm` are unchanged at their default order, and their dispersed waveform signal now uses the
+  derived order (changes of at most the tolerance). `C4.__call__` on a rotating waveform and `signal_from_gamma_lm`
+  still use the fast-eigenmode form.
+
 - **Tests now take the pulse timings from the scheme they fit.** Fourteen tests that built their reference, synthetic
   data or hand-derived expected values from declared timing constants now read the stated (built) timings off the
   scheme (`scheme.delta`, `scheme.Delta`, `scheme.TE`, `scheme.tau_perp`, `scheme.TM`), so the reference and the model

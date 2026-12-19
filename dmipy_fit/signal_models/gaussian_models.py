@@ -8,6 +8,7 @@ import numpy as np
 from dmipy_analytic import gaussian
 
 from ..utils import utils
+from ._kernel_lm import GaussianKernelLM
 from ._q0 import q0_safe_pgse
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import (
@@ -88,7 +89,7 @@ class G1Ball(ModelProperties, IsotropicSignalModelProperties):
         return gaussian.ball(acquisition_scheme.bvalues, lambda_iso)
 
 
-class G2Zeppelin(ModelProperties, AnisotropicSignalModelProperties):
+class G2Zeppelin(GaussianKernelLM, ModelProperties, AnisotropicSignalModelProperties):
     r""" The Zeppelin model - an axially symmetric Tensor - typically used
     for extra-axonal diffusion.
 
@@ -234,48 +235,14 @@ class G2Zeppelin(ModelProperties, AnisotropicSignalModelProperties):
             bvals, lambda_par, lambda_perp)
         return E_mean
 
-    def signal_lm(self, acquisition_scheme, **kwargs):
-        """SH coefficients E_lm of the Zeppelin signal as a function of fiber direction.
-
-        For each measurement m, E_lm[m] are the Tournier real SH coefficients
-        (l_max=8) of E(n̂) = exp(−n̂ᵀ D n̂ · B[m]), analytically computed from
-        the eigendecomposition of the traceless B-tensor.
-
-        Requires acquisition_scheme with stored waveform (_G).
-
-        Parameters
-        ----------
-        acquisition_scheme : AcquisitionScheme
-            Must have _G stored (use AcquisitionScheme.from_waveform()).
-        **kwargs : lambda_par, lambda_perp overrides.
-
-        Returns
-        -------
-        E_lm : ndarray, shape (n_m, 45), float64
-        """
-        if not hasattr(acquisition_scheme, '_G') or acquisition_scheme._G is None:
-            raise ValueError(
-                "signal_lm() requires AcquisitionScheme with stored waveform "
-                "(_G). Use AcquisitionScheme.from_waveform()."
-            )
-        from ..utils.sh_analytical import gaussian_signal_lm as _gsl
+    def _kernel_terms(self, acquisition_scheme, **kwargs):
+        """``E(n) = pre * exp(-n^T M n)``: ``M`` the traceless part of ``(lambda_par - lambda_perp) B``."""
         lambda_par = float(kwargs.get('lambda_par', self.lambda_par))
         lambda_perp = float(kwargs.get('lambda_perp', self.lambda_perp))
-
         B = acquisition_scheme.btensor()          # (n_m, 3, 3)
-        n_m = B.shape[0]
-        l_max = 8
-        n_coef = (l_max + 1) * (l_max + 2) // 2
-        E_lm = np.zeros((n_m, n_coef), dtype=np.float64)
-
-        for m in range(n_m):
-            Bm = B[m]
-            trB = float(np.trace(Bm))
-            M_l2 = (lambda_par - lambda_perp) * (Bm - trB / 3.0 * np.eye(3))
-            pre_factor = np.exp(-trB * (lambda_par + 2.0 * lambda_perp) / 3.0)
-            E_lm[m] = _gsl(M_l2, pre_factor, l_max=l_max)
-
-        return E_lm
+        trB = np.trace(B, axis1=1, axis2=2)
+        M = (lambda_par - lambda_perp) * (B - trB[:, None, None] / 3.0 * np.eye(3))
+        return M, np.exp(-trB * (lambda_par + 2.0 * lambda_perp) / 3.0)
 
 
 class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
