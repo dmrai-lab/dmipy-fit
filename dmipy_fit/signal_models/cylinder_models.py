@@ -606,6 +606,10 @@ class C4CylinderGaussianPhaseApproximation(
             rotating = _waveform_rows_rotate(_G)
             if not rotating.any():
                 rotating = None
+            else:
+                # a row with no gradient (b = 0) has no PGSE timing to read and an exponent of exactly 0: it goes
+                # with the exponent rows, as it did when the whole scheme did
+                rotating = rotating | ~np.any(np.asarray(_G) != 0, axis=(1, 2))
         if rotating is not None:
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
