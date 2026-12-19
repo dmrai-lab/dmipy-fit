@@ -1,14 +1,18 @@
 from __future__ import division
 
+import math
+
 import numpy as np
 from dmipy_analytic import gaussian
 from dmipy_analytic.constants import GAMMA
 from dmipy_analytic.restricted import cylinder
+from dmipy_analytic.restricted.matrix_method import cylinder_neumann_roots
 
 from ..utils import utils
 from ..core.constants import CONSTANTS
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
+from ._kernel_lm import GaussianKernelLM, require_set
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
 from ._q0 import q0_safe_pgse
 from ..utils.sh_basis import real_sh_tournier, symmetric_sphere
@@ -45,6 +49,7 @@ _SPHERE_QUAD_PTS, _SPHERE_QUAD_W, _SPHERE_QUAD_THETA, _SPHERE_QUAD_PHI = (
 
 
 __all__ = [
+    'perpendicular_exponent_tensor',
     'C1Stick',
     'C2CylinderStejskalTannerApproximation',
     'C3CylinderCallaghanApproximation',
@@ -54,7 +59,7 @@ __all__ = [
 ]
 
 
-class C1Stick(ModelProperties, AnisotropicSignalModelProperties):
+class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelProperties):
     r""" The Stick model - a cylinder with zero radius - typically used
     for intra-axonal diffusion.
 
@@ -184,48 +189,13 @@ class C1Stick(ModelProperties, AnisotropicSignalModelProperties):
         lambda_par = kwargs.get('lambda_par', self.lambda_par)
         return gaussian.stick_powder_average(acquisition_scheme.shell_bvalues, lambda_par)
 
-    def signal_lm(self, acquisition_scheme, **kwargs):
-        """SH coefficients E_lm of the Stick signal as a function of fiber direction.
-
-        For each measurement m, E_lm[m] are the Tournier real SH coefficients
-        (l_max=8) of E(n̂) = exp(−λ_par · n̂ᵀ B[m] n̂), analytically computed
-        from the eigendecomposition of the traceless B-tensor.
-
-        Requires acquisition_scheme with stored waveform (_G).
-
-        Parameters
-        ----------
-        acquisition_scheme : AcquisitionScheme
-            Must have _G stored (use AcquisitionScheme.from_waveform()).
-        **kwargs : lambda_par override.
-
-        Returns
-        -------
-        E_lm : ndarray, shape (n_m, 45), float64
-        """
-        if not hasattr(acquisition_scheme, '_G') or acquisition_scheme._G is None:
-            raise ValueError(
-                "signal_lm() requires AcquisitionScheme with stored waveform "
-                "(_G). Use AcquisitionScheme.from_waveform()."
-            )
-        from ..utils.sh_analytical import gaussian_signal_lm as _gsl
-        lambda_par = kwargs.get('lambda_par', self.lambda_par)
-        lambda_par = float(lambda_par)
-
+    def _kernel_terms(self, acquisition_scheme, **kwargs):
+        """``E(n) = pre * exp(-n^T M n)``: ``M`` the traceless part of ``lambda_par B``."""
+        lambda_par = float(kwargs.get('lambda_par', self.lambda_par))
         B = acquisition_scheme.btensor()          # (n_m, 3, 3)
-        n_m = B.shape[0]
-        l_max = 8
-        n_coef = (l_max + 1) * (l_max + 2) // 2
-        E_lm = np.zeros((n_m, n_coef), dtype=np.float64)
-
-        for m in range(n_m):
-            Bm = B[m]
-            trB = float(np.trace(Bm))
-            M_l2 = lambda_par * (Bm - trB / 3.0 * np.eye(3))
-            pre_factor = np.exp(-lambda_par * trB / 3.0)
-            E_lm[m] = _gsl(M_l2, pre_factor, l_max=l_max)
-
-        return E_lm
+        trB = np.trace(B, axis1=1, axis2=2)
+        M = lambda_par * (B - trB[:, None, None] / 3.0 * np.eye(3))
+        return M, np.exp(-lambda_par * trB / 3.0)
 
 
 class C2CylinderStejskalTannerApproximation(
@@ -494,7 +464,7 @@ class C3CylinderCallaghanApproximation(
 
 
 class C4CylinderGaussianPhaseApproximation(
-        ModelProperties, AnisotropicSignalModelProperties):
+        GaussianKernelLM, ModelProperties, AnisotropicSignalModelProperties):
     r""" The Gaussian phase model - a cylinder with finite radius -
     typically used for intra-axonal diffusion. The perpendicular diffusion is
     modelled after Van Gelderen's solution for the disk. It is dependent on
@@ -633,10 +603,11 @@ class C4CylinderGaussianPhaseApproximation(
         _G = getattr(acquisition_scheme, '_G', None)
         if (_G is not None and R < 1e-3
                 and _waveform_directions_rotate(_G)):
-            gamma_lm = acquisition_scheme.gamma_lm(l_max=4)
-            b_par = bvals * np.dot(n, mu_cart) ** 2
-            return cylinder.gaussian_phase_gamma_lm(
-                gamma_lm, b_par, mu_cart, diameter, D, lambda_par)
+            # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
+            # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
+            # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
+            M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
+            return np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
 
         g = acquisition_scheme.gradient_strengths
         delta = acquisition_scheme.delta
@@ -683,14 +654,12 @@ class C4CylinderGaussianPhaseApproximation(
                         )).reshape(-1)[0])
                 else:
                     # OGSE (cosine or trapezoid train, whatever the ramps and the gap around the 180): the
-                    # Stepisnik GPA integral of the played effective gradient, projected on the perpendicular
-                    # plane. The closed form ``cylinder.gaussian_phase_cosine`` is its contiguous-cosine limit.
-                    G_t_vec = acquisition_scheme._G[m].astype(np.float64)          # (n_t, 3)
-                    n_perp = np.dot(mu_perpendicular_plane, n[m])                  # the encoding's perpendicular
-                    n_perp = n_perp / np.linalg.norm(n_perp)                       # direction (unit)
-                    G_t = G_t_vec @ n_perp                                         # (n_t,) signed projection
-                    E_perpendicular[m] = cylinder.gaussian_phase_waveform(
-                        G_t, acquisition_scheme._dt, diameter, D)
+                    # Gaussian-phase integral of the played effective gradient (held per step), its tensor
+                    # contracted with the plane across the axis. The closed form ``cylinder.gaussian_phase_cosine``
+                    # is its contiguous-cosine limit.
+                    G_m_t, dt_m = acquisition_scheme.waveform_of(m)
+                    Gam = perpendicular_exponent_tensor(G_m_t, dt_m, diameter, D, gamma=self.gyromagnetic_ratio)
+                    E_perpendicular[m] = np.exp(-np.sum(mu_perpendicular_plane * Gam))   # tr[(I - mu mu^T) Gamma]
 
         E = E_parallel * E_perpendicular
         return E
@@ -746,72 +715,97 @@ class C4CylinderGaussianPhaseApproximation(
         b_par = bvals * np.dot(n, mu_cart) ** 2
         return cylinder.gaussian_phase_gamma_lm(gamma_lm, b_par, mu_cart, diameter, D, lambda_par)
 
-    def signal_lm(self, acquisition_scheme, **kwargs):
-        """Compute SH coefficients E_lm of the per-fiber cylinder GPA signal.
+    def _kernel_terms(self, acquisition_scheme, **kwargs):
+        """``(M, pre)`` with ``pre = exp(-phi0)`` (see :meth:`_kernel_exponent_terms`)."""
+        M, phi0 = self._kernel_exponent_terms(acquisition_scheme, **kwargs)
+        return M, np.exp(-phi0)
 
-        For each measurement m, E_lm[m] are the real SH coefficients (Tournier
-        ordering, l_max=8) of E_m(n̂) = exp(-φ_perp(n̂) - φ_par(n̂)), where n̂
-        is the cylinder axis direction integrated over the sphere.
+    def _kernel_exponent_terms(self, acquisition_scheme, **kwargs):
+        """``(M, phi0)`` of ``E(n) = exp(-phi0 - n^T M n)`` for the axis ``n``, from the cylinder's Gaussian-phase exponent
+        ``phi(n) = tr[(I - n n^T) Gamma] + lambda_par n^T B n``.
 
-        This is the low-level kernel.  To compute a dispersed signal for any ODF:
-
-            E_lm  = c4.signal_lm(scheme, diameter=d, lambda_par=lp)
-            S     = dispersed_signal_from_E_lm(E_lm, odf_lm)
-
-        Separating E_lm from the ODF allows any orientation distribution
-        (Watson, Bingham, Gamma, empirical) to be plugged in without re-running
-        the cylinder physics, restoring the modular dmipy architecture.
-
-        Parameters
-        ----------
-        acquisition_scheme : AcquisitionScheme
-            Must have _G stored (use AcquisitionScheme.from_waveform()).
-        **kwargs : diameter, lambda_par overrides.
-
-        Returns
-        -------
-        E_lm : (n_m, 45) ndarray, float64
-            SH coefficients of exp(-φ(n̂)) per measurement, l_max=8 Tournier.
-
-        Raises
-        ------
-        ValueError
-            If acquisition_scheme does not have a stored waveform (_G).
+        ``Gamma`` (:func:`perpendicular_exponent_tensor`) is the exponent's own coefficient tensor of the played
+        waveform at the cylinder's finite relaxation times, so ``phi`` is exactly of order two in ``n`` and equals the
+        direct Gaussian phase of :meth:`__call__` for every axis. ``phi = (2/3) tr Gamma + lambda_par tr B / 3 +
+        n^T M n`` with ``M = -(Gamma - tr Gamma / 3) + lambda_par (B - tr B / 3)``.
         """
-        if not hasattr(acquisition_scheme, '_G') or acquisition_scheme._G is None:
-            raise ValueError(
-                "signal_lm() requires AcquisitionScheme with stored waveform "
-                "(_G). Use AcquisitionScheme.from_waveform()."
-            )
-        from ..utils.sh_analytical import _l2sh_to_matrix, gaussian_signal_lm as _gsl
-
-        diameter = kwargs.get('diameter', self.diameter)
-        lambda_par = float(kwargs.get('lambda_par', self.lambda_par))
-
+        owner = type(self).__name__
+        diameter = require_set(kwargs.get('diameter', self.diameter), 'diameter', owner)
+        lambda_par = require_set(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', owner)
         D = self.diffusion_perpendicular
-
-        gamma_lm = acquisition_scheme.gamma_lm(l_max=4)
-        # the perpendicular exponent in the harmonics of the axis direction: c0 (n_m,) and c2m (n_m, 5)
-        c0_perp, c2m_perp = cylinder.gaussian_phase_exponent_coefficients(gamma_lm, diameter, D)
 
         B = acquisition_scheme.btensor()              # (n_m, 3, 3)
         n_m = B.shape[0]
-        l_max = 8
-        n_coef = (l_max + 1) * (l_max + 2) // 2
-        E_lm = np.zeros((n_m, n_coef), dtype=np.float64)
-
         I3 = np.eye(3)
+        M = np.empty((n_m, 3, 3))
+        phi0 = np.empty(n_m)
         for m in range(n_m):
-            Bm = B[m]
-            trB = float(np.trace(Bm))
-            # Traceless l=2 phase matrix: perpendicular + parallel contributions
-            M_l2 = (_l2sh_to_matrix(c2m_perp[m])
-                    + lambda_par * (Bm - trB / 3.0 * I3))
-            phi0 = float(c0_perp[m]) + lambda_par * trB / 3.0
-            E_lm[m] = _gsl(M_l2, np.exp(-phi0), l_max=l_max)
+            G_m, dt = acquisition_scheme.waveform_of(m)
+            Gam = perpendicular_exponent_tensor(G_m, dt, diameter, D, gamma=self.gyromagnetic_ratio)
+            tr_gam = float(np.trace(Gam))
+            trB = float(np.trace(B[m]))
+            M[m] = -(Gam - tr_gam / 3.0 * I3) + lambda_par * (B[m] - trB / 3.0 * I3)
+            phi0[m] = (2.0 / 3.0) * tr_gam + lambda_par * trB / 3.0
+        return M, phi0
 
-        return E_lm
 
+def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
+    r"""The tensor ``Gamma`` of the cylinder's Gaussian-phase exponent for a gradient waveform ``G(t)`` held constant
+    in each step (shape ``(n_t, 3)``, T/m, step ``dt``, s): ``phi_perp(u) = tr[(I - u u^T) Gamma]`` for an axis
+    ``u``, with
+
+        ``Gamma_ij = (gamma^2 / 2) sum_k B_k int int G_i(t) G_j(t') exp(-alpha_k |t - t'|) dt dt'``,
+
+    ``B_k = 2 (R/mu_k)^2 / (mu_k^2 - 1)``, ``alpha_k = (mu_k/R)^2 D`` (the roots of ``J_1'``).
+
+    **The waveform is the piecewise-constant one the scheme plays** (``G_eff[k]`` over ``[k dt, (k+1) dt)``, the one
+    the matrix-method compartments and the Monte-Carlo simulator also read), so the double integral is taken over the
+    steps, not sampled at them: with ``h = dt`` and ``z = alpha h`` two steps ``s >= 1`` apart contribute
+    ``((1 - e^{-z}) / alpha)^2 e^{-z (s - 1)}`` and a step with itself ``2 (z - 1 + e^{-z}) / alpha^2`` (the
+    point-sample quadrature has ``h^2`` for both; it differs by ``O(alpha h)``: 3e-5 of the exponent on a 38.8 us
+    step, 0.6 of it on two 1 ms bins at ``alpha`` = 1/(1.1 ms)).
+
+    The two axes across the cylinder are independent and equal, so the exponent is exactly of order two in ``u`` for
+    any waveform; for a gradient of fixed direction ``g`` it is ``Gamma = phi_g g g^T``.
+
+    ``tr Gamma`` is the exponent of a gradient across the axis. The fast-eigenmode form
+    (:func:`dmipy_analytic.restricted.cylinder.gaussian_phase_gamma_lm`) is the limit ``alpha_1 T >> 1`` of this
+    tensor, ``Gamma_ij -> C int G_i G_j dt`` with ``C = gamma^2 sum_k B_k / alpha_k``; a cylinder whose slowest mode
+    relaxes within the waveform's time scale is not in that limit (5 um across, D = 1.7e-9 m^2/s:
+    ``1/alpha_1 = 1.1 ms``, against lobes of 6 to 15 ms; the exponent differs by about 7 % at 300 mT/m).
+    """
+    from scipy.signal import lfilter
+    G = np.asarray(G, dtype=np.float64)
+    owner = 'perpendicular_exponent_tensor'
+    diameter = require_set(diameter, 'diameter', owner)
+    diffusivity = require_set(diffusivity, 'diffusivity', owner)
+    dt = require_set(dt, 'dt', owner)
+    if not (diameter > 0 and diffusivity > 0 and dt > 0):
+        raise ValueError(f"{owner}: diameter, diffusivity and dt must be positive, got {diameter!r}, "
+                         f"{diffusivity!r}, {dt!r}")
+    if G.ndim != 2 or G.shape[1] != 3:
+        raise ValueError(f"{owner}: G must have shape (n_t, 3), got {G.shape}")
+    R = diameter / 2.0
+    mu_k = cylinder_neumann_roots(1, n_roots)
+    alpha_k = (mu_k / R) ** 2 * diffusivity
+    B_k = 2.0 * (R / mu_k) ** 2 / (mu_k ** 2 - 1.0)
+    GtG = G.T @ G
+    total = np.zeros((3, 3))
+    for k in range(len(mu_k)):
+        z = alpha_k[k] * dt
+        e = np.exp(-z)
+        # z - 1 + e^{-z} = z^2/2 - z^3/6 + ...: the series where the difference would cancel
+        if z < 0.05:
+            diag = z ** 2 * sum((-z) ** j / math.factorial(j + 2) for j in range(10))
+        else:
+            diag = z + np.expm1(-z)
+        diag *= 2.0 / alpha_k[k] ** 2
+        cross = (-np.expm1(-z) / alpha_k[k]) ** 2
+        # F_i = sum_{j <= i} e^{-z (i - j)} G_j: step i meets the earlier steps j < i through F_{i-1}
+        F = lfilter([1.0], [1.0, -e], G, axis=0)
+        A = G[1:].T @ F[:-1]
+        total += B_k[k] * (diag * GtG + cross * (A + A.T))
+    return 0.5 * gamma ** 2 * total
 
 
 def _waveform_directions_rotate(G):
@@ -829,7 +823,8 @@ def _waveform_directions_rotate(G):
     G_f = G.astype(np.float64)
     mag = np.linalg.norm(G_f, axis=-1, keepdims=True)  # (n_m, n_t, 1)
     G_hat = G_f / np.where(mag > 0, mag, 1.0)          # (n_m, n_t, 3)
-    ref = G_hat[:, 0:1, :]                              # (n_m, 1, 3)
+    # the reference direction is the largest sample's: the first may be zero (a ramp starts from rest)
+    ref = np.take_along_axis(G_hat, np.argmax(mag, axis=1)[:, None, :], axis=1)   # (n_m, 1, 3)
     cross = np.cross(G_hat, ref)                        # (n_m, n_t, 3)
     return bool(np.any(np.linalg.norm(cross, axis=-1) > 1e-6))
 

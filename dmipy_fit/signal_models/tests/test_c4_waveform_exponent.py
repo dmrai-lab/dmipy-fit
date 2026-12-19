@@ -1,0 +1,198 @@
+"""The Gaussian-phase cylinder's exponent of a played waveform: the held-bin double integral, and the direct call and
+the harmonic kernel agreeing for every gradient direction.
+
+The oracle is written here, apart from the model: the roots of ``J_1'`` from SciPy, the waveform held constant in
+each step (the one the scheme plays), and the double integral over the steps as a dense matrix; the exact value of
+the integral of ``exp(-alpha |t - t'|)`` over two steps ``h`` wide, ``s`` steps apart, is
+``((1 - e^{-alpha h}) / alpha)^2 e^{-alpha h (s - 1)}`` and ``2 (alpha h - 1 + e^{-alpha h}) / alpha^2`` for ``s = 0``.
+A second oracle, with no closed form in it, checks that one: the same waveform cut into many sub-steps and sampled
+(whose sampling error vanishes with the sub-step).
+"""
+import numpy as np
+import pytest
+from dmipy_analytic.constants import GAMMA
+from dmipy_analytic.restricted import cylinder
+from dmipy_replay.sequences import ogse
+from scipy.special import jnp_zeros
+
+from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+from dmipy_fit.signal_models.cylinder_models import (
+    C4CylinderGaussianPhaseApproximation as C4, perpendicular_exponent_tensor)
+
+D = 1.7e-9
+DIAMETER = 5e-6
+
+
+def dense_held_tensor(G, dt, diameter=DIAMETER, diffusivity=D):
+    """``Gamma`` of a gradient held in each step, as a dense step-by-step matrix (independent of the model)."""
+    roots = jnp_zeros(1, 100)
+    R = diameter / 2.0
+    weight = 2.0 * (R / roots) ** 2 / (roots ** 2 - 1.0)
+    alpha = (roots / R) ** 2 * diffusivity
+    z = alpha * dt
+    s = np.abs(np.arange(len(G))[:, None] - np.arange(len(G))[None, :])
+    kernel = np.zeros(s.shape)
+    for k in range(len(roots)):
+        off = (-np.expm1(-z[k]) / alpha[k]) ** 2 * np.exp(-z[k] * np.maximum(s - 1, 0))
+        diag = 2.0 * (z[k] + np.expm1(-z[k])) / alpha[k] ** 2 if z[k] > 0.05 else 2.0 * (
+            z[k] ** 2 / 2 - z[k] ** 3 / 6 + z[k] ** 4 / 24 - z[k] ** 5 / 120 + z[k] ** 6 / 720) / alpha[k] ** 2
+        kernel += weight[k] * np.where(s == 0, diag, off)
+    return 0.5 * GAMMA ** 2 * G.T @ kernel @ G
+
+
+def oblique_ogse(n_lobes=1, delta=0.013, n_t=800, amplitude=0.3, direction=(1.0, 0.0, 0.0), n=1):
+    seq = ogse(np.tile(np.asarray(direction, float) / np.linalg.norm(direction), (n, 1)),
+               np.full(n, n_lobes / (2 * delta)), np.full(n, delta), shape="trapezoid", Delta=delta + 5e-3,
+               gradient_strengths=np.full(n, amplitude), n_t=n_t)
+    return AcquisitionScheme(seq, require_b0=False)
+
+
+def rotating_scheme():
+    """A refocused three-axis waveform (zero net moment), a rotating gradient direction, plus a rest row."""
+    t = np.linspace(0, 1, 201)
+    g = .25 * np.c_[np.sin(2 * np.pi * t), .7 * np.cos(4 * np.pi * t), .4 * np.sin(6 * np.pi * t)]
+    g[-1] = g[0]
+    g -= g[:-1].mean(axis=0)
+    scheme = AcquisitionScheme.from_waveform(np.stack((g, 0.5 * g)), .0002, [[1., 0., 0.], [0., 1., 0.]])
+    assert scheme.refocusing_residual < 1e-6
+    return scheme
+
+
+def axis_of(theta, phi):
+    return np.array([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)])
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the double integral is over the held steps
+# ------------------------------------------------------------------------------------------------------------
+
+def test_held_gradient_double_integral_two_bins():
+    """Two 1 ms bins at +0.3 and -0.3 T/m: the point-sample ``h^2`` kernel gives about twice the held-bin exponent."""
+    G = np.array([[.3, 0., 0.], [-.3, 0., 0.]])
+    got = perpendicular_exponent_tensor(G, 1e-3, DIAMETER, D)
+    np.testing.assert_allclose(got, dense_held_tensor(G, 1e-3), rtol=1e-12, atol=0)
+    # the same waveform cut into sub-steps and sampled converges to it (the closed form is not what is checked)
+    sub = 400
+    fine = perpendicular_exponent_tensor(np.repeat(G, sub, axis=0), 1e-3 / sub, DIAMETER, D)
+    # the point-sample limit of the old recursion (dmipy_analytic's waveform integral) on the sub-steps
+    sampled = -np.log(cylinder.gaussian_phase_waveform(np.repeat(G[:, 0], sub), 1e-3 / sub, DIAMETER, D))
+    assert abs(got[0, 0] - sampled) / got[0, 0] < 2e-3          # sampling error ~ alpha_max dt_sub is the limit
+    np.testing.assert_allclose(fine, got, rtol=1e-12, atol=0)    # held-bin is invariant to cutting a bin in sub-bins
+    # and it is not the h^2 quadrature: that differs by a factor of order one on 1 ms bins
+    point = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], 1e-3, DIAMETER, D))
+    assert point > 1.5 * got[0, 0]
+
+
+@pytest.mark.parametrize("direction", [(1, 0, 0), (0.6, 0.8, 0), (0.3, -0.5, 0.8)])
+def test_tensor_is_the_dense_held_bin_integral_for_oblique_gradients(direction):
+    scheme = oblique_ogse(direction=direction)
+    G, dt = scheme.waveform_of(0)
+    expected = dense_held_tensor(G, dt)
+    got = perpendicular_exponent_tensor(G, dt, DIAMETER, D)
+    np.testing.assert_allclose(got, expected, rtol=1e-11, atol=1e-14 * np.abs(expected).max())
+    if direction[1] != 0:
+        assert abs(got[0, 1]) > 1e-3 * abs(got[0, 0])           # the cross term is there and is checked
+
+
+def test_held_bin_differs_from_the_point_sample_by_the_stated_size_on_ogse():
+    """On the 38.8 us step of the one-lobe 13 ms OGSE the two quadratures differ by 3e-5 of the exponent."""
+    scheme = oblique_ogse()
+    G, dt = scheme.waveform_of(0)
+    held = np.trace(perpendicular_exponent_tensor(G, dt, DIAMETER, D))
+    point = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], dt, DIAMETER, D))
+    assert 1e-5 < abs(point - held) / held < 1e-3
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the model's kernel and its direct call, against the dense oracle, for every axis
+# ------------------------------------------------------------------------------------------------------------
+
+def _dense_exponent(scheme, m, axis):
+    """``tr[(I - n n^T) Gamma] + lambda_par n^T B n`` with the dense held-bin Gamma and the scheme's b-tensor."""
+    G, dt = scheme.waveform_of(m)
+    gam = dense_held_tensor(G, dt)
+    return np.trace((np.eye(3) - np.outer(axis, axis)) @ gam) + D * axis @ scheme.btensor()[m] @ axis
+
+
+def _c4():
+    return C4(diffusion_perpendicular=D, diameter=DIAMETER, lambda_par=D)
+
+
+@pytest.mark.parametrize("theta,phi", [(0.0, 0.0), (np.deg2rad(10), 0.0), (np.deg2rad(45), 0.7), (np.deg2rad(80), -2.0)])
+def test_direct_and_harmonic_kernel_agree_on_a_rotating_gradient(theta, phi):
+    """A refocused rotating gradient, a fibre at several angles: the direct call, the kernel ``signal_lm`` expands and
+    the dense held-bin exponent are one number (the direct branch once used the fast radial exponent and a rank-one
+    axial term, 0.224 against 0.538 at theta = 0)."""
+    scheme = rotating_scheme()
+    c4 = _c4()
+    axis = axis_of(theta, phi)
+    direct = c4(scheme, mu=[theta, phi])
+    M, pre = c4._kernel_terms(scheme)
+    kernel = pre * np.exp(-np.einsum('i,mij,j->m', axis, M, axis))
+    dense = np.exp(-np.array([_dense_exponent(scheme, m, axis) for m in range(2)]))
+    np.testing.assert_allclose(kernel, dense, rtol=1e-10)
+    np.testing.assert_allclose(direct, kernel, rtol=1e-12)
+
+
+@pytest.mark.parametrize("theta,phi", [(0.0, 0.0), (np.deg2rad(30), 1.0), (np.deg2rad(70), -0.4)])
+@pytest.mark.parametrize("direction", [(1, 0, 0), (0.6, 0.8, 0), (0.3, -0.5, 0.8)])
+def test_direct_and_harmonic_kernel_agree_on_oscillating_gradients(direction, theta, phi):
+    """The direct OGSE branch and the kernel are the same exponent for a gradient along any axis, and equal the dense
+    one (an x-gradient alone would not see a tensor whose off-diagonal terms are dropped)."""
+    scheme = oblique_ogse(direction=direction, n=2)
+    c4 = _c4()
+    axis = axis_of(theta, phi)
+    M, pre = c4._kernel_terms(scheme)
+    kernel = pre * np.exp(-np.einsum('i,mij,j->m', axis, M, axis))
+    dense = np.exp(-np.array([_dense_exponent(scheme, m, axis) for m in range(2)]))
+    np.testing.assert_allclose(kernel, dense, rtol=1e-10)
+    # the direct call reads the scheme's declared b along the fibre and the kernel the b-tensor integrated from the
+    # waveform: the exponents differ by D (n.g)^2 |b - tr B| (<= D |b - tr B|), by the float32 the scheme stores the
+    # gradient directions in (4 eps_32 of the axial exponent D b) and by round-off, nothing else
+    b_mismatch = np.abs(scheme.bvalues - np.trace(scheme.btensor(), axis1=1, axis2=2))
+    direct_exponent = -np.log(c4(scheme, mu=[theta, phi]))
+    tolerance = 64 * np.finfo(float).eps * np.maximum(1.0, direct_exponent) + D * b_mismatch \
+        + 4 * np.finfo(np.float32).eps * D * scheme.bvalues
+    assert np.all(np.abs(direct_exponent - (-np.log(kernel))) <= tolerance)
+
+
+def test_huge_exponent_underflows_to_zero_not_nan():
+    """A large axial diffusivity makes the kernel's constant factor underflow while its angular factor overflows;
+    the direct call sums the exponent first and returns 0 (as it did), not 0 * inf = nan."""
+    scheme = rotating_scheme()
+    signal = C4()(scheme, mu=[0.3, 0.5], lambda_par=0.5, diameter=DIAMETER)
+    assert np.all(np.isfinite(signal)) and np.all(signal >= 0)
+
+
+def test_rotation_is_detected_when_the_waveform_starts_at_rest():
+    """The detector's reference direction is not the first sample's, which a ramp leaves at zero."""
+    from dmipy_fit.signal_models.cylinder_models import _waveform_directions_rotate
+    G = np.zeros((1, 6, 3), np.float32)
+    G[0, 1:3, 0] = 1.0
+    G[0, 3:5, 1] = 1.0
+    assert _waveform_directions_rotate(G)
+    G[0, 3:5, 1] = 0.0
+    G[0, 3:5, 0] = -1.0
+    assert not _waveform_directions_rotate(G)
+
+
+# ------------------------------------------------------------------------------------------------------------
+# named refusals
+# ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("given", ["diameter", "lambda_par"])
+def test_missing_kernel_input_is_refused_by_name(given):
+    scheme = oblique_ogse()
+    inputs = {"diameter": DIAMETER, "lambda_par": D}
+    inputs.pop(given)
+    with pytest.raises(ValueError, match=given):
+        C4().signal_lm(scheme, **inputs)
+
+
+def test_tensor_refuses_non_physical_inputs_by_name():
+    G = np.zeros((4, 3))
+    for kwargs, name in (({'diameter': None, 'diffusivity': D}, 'diameter'),
+                         ({'diameter': DIAMETER, 'diffusivity': float('nan')}, 'diffusivity'),
+                         ({'diameter': -1e-6, 'diffusivity': D}, 'diameter')):
+        with pytest.raises(ValueError, match=name):
+            perpendicular_exponent_tensor(G, 1e-4, **kwargs)

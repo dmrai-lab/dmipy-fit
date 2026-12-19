@@ -40,6 +40,11 @@ __all__ = [
     'gaussian_signal_lm',
     'gaussian_J_l',
     'gaussian_kernel_rh',
+    'gaussian_kernel_squared_integral',
+    'watson_tail_energy',
+    'watson_zonal_ratios_stable',
+    'watson_sh_stable',
+    'watson_truncation_bound',
 ]
 
 
@@ -327,3 +332,102 @@ def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
     rh = (2.0 * np.pi * np.sqrt((2 * l_vals + 1) / (4.0 * np.pi))
           * exp_factor * J)
     return rh
+
+
+# ============================================================================
+# Truncation of the spherical-harmonic inner product of a kernel with a Watson ODF
+# ============================================================================
+
+def gaussian_kernel_squared_integral(M_l2, pre_factor):
+    r"""``\int E^2 d\Omega`` of the Gaussian kernel ``E(n) = pre_factor * exp(-n^T M_l2 n)``.
+
+    ``E^2`` is the same kind of kernel (``M_l2 -> 2 M_l2``, ``pre_factor -> pre_factor**2``), and its integral is
+    ``sqrt(4 pi)`` times its order-0 coefficient.
+    """
+    return math.sqrt(4.0 * math.pi) * float(
+        gaussian_signal_lm(2.0 * np.asarray(M_l2, dtype=np.float64), float(pre_factor) ** 2, l_max=0)[0])
+
+
+def _watson_zonal_integrals(kappa, orders):
+    r"""``r_l = \int P_l(t) e^{kappa t^2} dt / \int e^{kappa t^2} dt`` for each even order in ``orders``, by
+    Gauss-Legendre on ``t`` (exact for these entire integrands at the node count used, which grows with ``kappa``).
+
+    ``r_l`` is the zonal coefficient of the Watson density relative to its order 0, so the density's Tournier
+    coefficients are ``Y_lm(mu) r_l``. Quadrature has no recurrence to amplify rounding, unlike the upward
+    recurrence in ``J_l(kappa) / J_0(kappa)``, which loses every digit above order ~24 at ``kappa`` ~ 1.
+    """
+    from scipy.special import eval_legendre
+    kappa = float(kappa)
+    orders = np.asarray(orders, dtype=int)
+    t, wt = np.polynomial.legendre.leggauss(400 + 4 * math.ceil(kappa))
+    e = np.exp(kappa * (t ** 2 - 1.0))               # no overflow at large kappa; the factor cancels in the ratio
+    norm = float(np.sum(wt * e))
+    return np.array([np.sum(wt * eval_legendre(int(l), t) * e) for l in orders]) / norm
+
+
+def watson_zonal_ratios_stable(kappa, l_max):
+    r"""The Watson density's zonal ratios ``r_l`` for ``l = 0, 2, ..., l_max`` (see :func:`watson_sh_stable`)."""
+    return _watson_zonal_integrals(kappa, np.arange(0, int(l_max) + 1, 2))
+
+
+def watson_sh_stable(mu_cart, kappa, l_max=8):
+    r"""Tournier real SH coefficients of the Watson density about ``mu_cart``, shape ``((l_max+1)(l_max+2)/2,)``:
+    ``Y_lm(mu) r_l`` with ``r_l`` from :func:`watson_zonal_ratios_stable`. The same numbers as
+    ``dmipy_analytic.orientation.watson_sh`` where that one is accurate, and accurate at every order, concentration
+    and axis, where its recurrence is not."""
+    from dmipy_analytic.harmonics import real_sh
+    mu_cart = np.asarray(mu_cart, dtype=np.float64)
+    Y_mu = real_sh(int(l_max), (mu_cart / np.linalg.norm(mu_cart))[None, :])[0]
+    r = watson_zonal_ratios_stable(kappa, l_max)
+    return Y_mu * np.repeat(r, [2 * l + 1 for l in range(0, int(l_max) + 1, 2)])
+
+
+def watson_tail_energy(kappa, l_max, l_top=160):
+    r"""``W(L) = \sum_{l > L} \sum_m w_{lm}^2``: the squared norm of the part of the Watson density
+    ``w = exp(kappa (mu.n)^2) / Z`` (``\int w d\Omega = 1``) above harmonic order ``l_max``.
+
+    A rotation leaves each order's norm unchanged, so with ``mu`` along z only the zonal coefficients count,
+    ``w_{l0} = sqrt((2l+1)/(4 pi)) r_l`` (:func:`watson_zonal_ratios_stable`), summed directly over the even orders
+    ``L < l <= l_top``. Summing the tail, not subtracting the head from ``\int w^2``, keeps it accurate far below 1e-8.
+    """
+    orders = np.arange(int(l_max) + 2, l_top + 1, 2)
+    if orders.size == 0:
+        return 0.0
+    r = _watson_zonal_integrals(kappa, orders)
+    return float(np.sum((2.0 * orders + 1.0) / (4.0 * math.pi) * r ** 2))
+
+
+def watson_truncation_bound(E_lm, E_squared_integral, kappa, l_max):
+    r"""A bound, per measurement, on the error of truncating ``S = \int E w d\Omega = sum_lm E_lm w_lm`` at order
+    ``l_max``, for a Watson density ``w`` of concentration ``kappa``.
+
+    Cauchy-Schwarz on the orders above ``l_max``: ``|S - S_L| <= sqrt(W(L) R(L))`` with ``W(L)`` =
+    :func:`watson_tail_energy` and ``R(L) = \int E^2 d\Omega - \sum_{l <= L} \sum_m E_lm^2`` (Parseval). It holds for
+    any square-integrable kernel and needs only ``E_lm`` up to ``l_max`` and ``\int E^2``.
+
+    Parameters
+    ----------
+    E_lm : ndarray, shape (n_m, (l_max + 1) (l_max + 2) / 2)
+        The kernel's Tournier coefficients up to order ``l_max``.
+    E_squared_integral : array_like, shape (n_m,)
+        ``\int E^2 d\Omega`` of each measurement.
+
+    Returns
+    -------
+    bound : ndarray, shape (n_m,)
+
+    The remainder ``R`` is a difference of two numbers of order one, so the bound has a floor of about
+    ``sqrt(W 64 eps int E^2)`` ~ 1e-7 from round-off; a tolerance below :data:`MIN_TRUNCATION_TOLERANCE` is not resolvable.
+    """
+    E_lm = np.atleast_2d(np.asarray(E_lm, dtype=np.float64))
+    n_coef = (int(l_max) + 1) * (int(l_max) + 2) // 2
+    if E_lm.shape[1] != n_coef:
+        raise ValueError(f"E_lm has {E_lm.shape[1]} coefficients per measurement, l_max={l_max} needs {n_coef}")
+    total = np.asarray(E_squared_integral, dtype=np.float64)
+    # the Parseval remainder is a difference of order-one sums: add its float64 rounding allowance
+    remainder = np.maximum(total - np.sum(E_lm ** 2, axis=1), 0.0) + 64.0 * np.finfo(np.float64).eps * total
+    return np.sqrt(watson_tail_energy(kappa, l_max) * remainder)
+
+
+# the smallest truncation tolerance the Parseval remainder resolves in float64 (a difference of two order-one sums)
+MIN_TRUNCATION_TOLERANCE = 1e-7

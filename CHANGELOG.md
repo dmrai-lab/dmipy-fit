@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
+  made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9 m^2/s:
+  -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).
+  (1) `signal_lm` expanded at a fixed order 8, which converges at kappa = 16 only near 20. The order is now an
+  argument (`signal_lm(scheme, l_max=...)`) and, in `SD1WatsonDistributed(models, sh_tolerance=1e-4, l_max=None)`, is
+  derived: the smallest of 8, 12, ..., 40 (never below the order 8 the path always used) at which a Cauchy-Schwarz
+  bound on the truncated orders (`utils.sh_analytical.watson_truncation_bound`) is within `sh_tolerance` for every
+  measurement; a requested `l_max` that cannot meet it, or a kappa no order up to 40 resolves, is refused by name, as
+  is a requested order whose result is not a physical attenuation. A kernel whose `signal_lm` takes no `l_max` (or that
+  gives no `signal_squared_integral`), and the Bingham path, keep the kernel's own fixed order and call signature.
+  (2) The Watson coefficients of the waveform path come from `utils.sh_analytical.watson_sh_stable` (zonal integrals by
+  quadrature). The upward recurrence of `dmipy_analytic.orientation.watson_sh` loses every digit above order ~24 at
+  kappa ~ 1 (attenuation -0.87 at order 32 and -1e5 at order 40 for a case whose value is 0.186), so an order that
+  passed the truncation bound could return an unphysical value.
+  (3) The cylinder's exponent was expanded in its fast-eigenmode limit (`C int G^2 dt`, valid when the slowest mode
+  relaxes within the waveform's time scale). It is exactly of order two in the axis, so the order was never the cause
+  (`gamma_lm` has no order to truncate); the limit was: 7 % of the exponent at 300 mT/m for a 5 um cylinder. The
+  exponent is now the cylinder's own coefficient tensor at its finite relaxation times
+  (`cylinder_models.perpendicular_exponent_tensor`), with the double integral taken over the gradient held in each
+  step (the waveform the scheme plays, as the matrix-method compartments and the simulator read it), not sampled at
+  the steps: the two differ by 3e-5 of the exponent on a 38.8 us step and by a factor of two on two 1 ms bins.
+  (4) `C4.__call__` on a rotating-gradient waveform and on an OGSE row now evaluates that same exponent and the
+  b-tensor's own axial term, so the direct call and the harmonic kernel are one number for every axis (the rotating
+  branch had used the fast radial exponent and a rank-one axial term: 0.224 against 0.538 for a z fibre on a refocused
+  three-axis waveform). `signal_from_gamma_lm` remains the explicit fast-eigenmode form. The rotation test no longer
+  takes the first (possibly zero) sample as its reference direction.
+  `C4.signal_lm`, the direct C4 signal on OGSE and b-tensor schemes, and the dispersed signals of waveform-backed
+  schemes change accordingly: each changed parity case was checked against an exact reference computed apart from
+  both versions (dense held-bin double integral, sphere quadrature of the direct signal, or a brute-force orientation
+  average) and moves toward it (`tests/parity_analytic/record` re-baselined for those cases). The direct C4 signal of a
+  plain PGSE scheme (Van Gelderen) is unchanged.
+
 - **Tests now take the pulse timings from the scheme they fit.** Fourteen tests that built their reference, synthetic
   data or hand-derived expected values from declared timing constants now read the stated (built) timings off the
   scheme (`scheme.delta`, `scheme.Delta`, `scheme.TE`, `scheme.tau_perp`, `scheme.TM`), so the reference and the model
