@@ -1,12 +1,16 @@
 import copy
+import inspect
 from collections import OrderedDict
 from itertools import chain
+from typing import Any
 
 import numpy as np
 
 from . import distributions
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
-from ..utils.sh_analytical import MIN_TRUNCATION_TOLERANCE, watson_truncation_bound
+from ..signal_models._kernel_lm import even_order
+from ..utils import utils
+from ..utils.sh_analytical import MIN_TRUNCATION_TOLERANCE, watson_sh_stable, watson_truncation_bound
 from ..utils.spherical_convolution import sh_convolution
 from ..utils.utils import T1_tortuosity, add_linked_parameters, parameter_equality
 
@@ -465,41 +469,65 @@ class DistributedModel:
 
     # --- the harmonic order of the waveform path -----------------------------------------------------------
     # A Watson density is truncated at order L and the kernel with it; the error of that truncation is bounded
-    # (``watson_truncation_bound``) and L is the smallest of 4, 8, ..., ``_WAVEFORM_L_MAX_CEILING`` whose bound is
+    # (``watson_truncation_bound``) and L is the smallest of 8, 12, ..., ``_WAVEFORM_L_MAX_CEILING`` whose bound is
     # within ``sh_tolerance`` for every measurement. Other distributions have no such bound here and keep the
     # order 8 their waveform path always used.
+    distribution: Any          # set by the concrete distributed model
     l_max = None
     sh_tolerance = DEFAULT_SH_TOLERANCE
-    _LEGACY_WAVEFORM_L_MAX = 8
-    _WAVEFORM_L_MAX_CEILING = 40   # beyond ~48 the closed-form kernel coefficients lose accuracy
+    # never below 8, the order the waveform path always used: where it already meets the tolerance the values do not
+    # move (a lower order within the tolerance would only add truncation error to a value that was closer)
+    _WAVEFORM_L_MAX_FLOOR = 8
+    _WAVEFORM_L_MAX_CEILING = 40   # the cost of the kernel's coefficients grows with the order
+
+    @staticmethod
+    def _kernel_takes_order(model):
+        """True where ``model.signal_lm`` takes an explicit harmonic order and the model gives ``int E^2``, the two
+        things the truncation bound needs. A kernel with a fixed order of its own keeps it."""
+        try:
+            takes_l_max = 'l_max' in inspect.signature(model.signal_lm).parameters
+        except (TypeError, ValueError):
+            takes_l_max = False
+        return takes_l_max and hasattr(model, 'signal_squared_integral')
 
     def _waveform_dispersed_signal(self, model_name, model, acquisition_scheme, parameters,
                                    distribution_parameters, odf_lm):
         """``int E(n) w(n) dOmega`` of one compartment on a waveform scheme: ``E_lm . w_lm`` at the order the
         distribution requires (see above)."""
-        if not isinstance(self.distribution, distributions.SD1Watson):
-            E_lm = model.signal_lm(acquisition_scheme, l_max=self._LEGACY_WAVEFORM_L_MAX, **parameters)
+        if not isinstance(self.distribution, distributions.SD1Watson) or not self._kernel_takes_order(model):
+            # no bound for this pair: the kernel's own fixed order (8 for the built-in kernels), as before
+            if self.l_max is not None:
+                raise ValueError(
+                    "{}: l_max={} was requested, but '{}' has no order to set here (its signal_lm takes no l_max, or "
+                    "it gives no signal_squared_integral) or the distribution is not a Watson".format(
+                        type(self).__name__, self.l_max, model_name))
+            E_lm = model.signal_lm(acquisition_scheme, **parameters)
             n = min(E_lm.shape[1], len(odf_lm))
             return E_lm[:, :n] @ odf_lm[:n]
-        if not hasattr(model, 'signal_squared_integral'):
-            raise AttributeError(
-                "Model '{}' does not implement signal_squared_integral(), which the truncation bound of the "
-                "Watson waveform path needs.".format(model_name))
         kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+        mu_cart = utils.unitsphere2cart_1d(distribution_parameters['mu'])
         sq = model.signal_squared_integral(acquisition_scheme, **parameters)
         tol = self.sh_tolerance
         if self.l_max is not None:
             candidates = [self.l_max]
         else:
-            candidates = range(4, self._WAVEFORM_L_MAX_CEILING + 1, 4)
+            candidates = range(self._WAVEFORM_L_MAX_FLOOR, self._WAVEFORM_L_MAX_CEILING + 1, 4)
         bound = np.inf
         for L in candidates:
             E_lm = model.signal_lm(acquisition_scheme, l_max=L, **parameters)
             bound = float(np.max(watson_truncation_bound(E_lm, sq, kappa, L)))
             if bound <= tol:
-                odf = np.asarray(self.distribution.spherical_harmonics_representation(
-                    sh_order=L, **distribution_parameters), dtype=np.float64)
-                return E_lm @ odf
+                # the Watson coefficients by quadrature: the upward recurrence of the analytic ones loses every
+                # digit above order ~24 at small kappa
+                S = E_lm @ watson_sh_stable(mu_cart, kappa, L)
+                # the bound covers the omitted orders; this covers the ones included. A diffusion attenuation is in
+                # [0, 1]; a value outside it beyond the tolerance means the coefficients are not to be trusted
+                if not (np.all(np.isfinite(S)) and np.all(S >= -tol) and np.all(S <= 1.0 + tol)):
+                    raise ValueError(
+                        "{}: l_max={} gives an unphysical attenuation (range {:.4g} to {:.4g}) for '{}' at "
+                        "kappa={:.4g}; use a lower l_max or leave it unset.".format(
+                            type(self).__name__, L, float(np.nanmin(S)), float(np.nanmax(S)), model_name, kappa))
+                return S
         if self.l_max is not None:
             raise ValueError(
                 "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
@@ -845,7 +873,7 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         on a waveform (OGSE, b-tensor) scheme the dispersed signal is the inner product of the kernel's and the
         Watson density's harmonics, truncated at an order ``l_max``. The error of that truncation is bounded
         (``utils.sh_analytical.watson_truncation_bound``: Cauchy-Schwarz on the orders above ``l_max``) and
-        ``l_max`` is the smallest of 4, 8, ..., 40 whose bound is within ``sh_tolerance`` (an absolute
+        ``l_max`` is the smallest of 8, 12, ..., 40 whose bound is within ``sh_tolerance`` (an absolute
         attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Not below
         ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``.
     l_max: int or None,
@@ -859,10 +887,8 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
             raise ValueError(
                 "SD1WatsonDistributed: sh_tolerance={!r} is below {:g}, the smallest the truncation bound "
                 "resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
-        if l_max is not None and (int(l_max) != l_max or l_max < 0 or l_max % 2):
-            raise ValueError("SD1WatsonDistributed: l_max must be a non-negative even integer, got {!r}".format(l_max))
         self.sh_tolerance = float(sh_tolerance)
-        self.l_max = None if l_max is None else int(l_max)
+        self.l_max = None if l_max is None else even_order(l_max, "SD1WatsonDistributed: l_max")
         self.models = models
         self._set_required_acquisition_parameters()
         self._check_for_double_model_class_instances()

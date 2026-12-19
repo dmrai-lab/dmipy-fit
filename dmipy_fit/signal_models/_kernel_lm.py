@@ -13,11 +13,17 @@ from ..utils.sh_analytical import gaussian_kernel_squared_integral, gaussian_sig
 class GaussianKernelLM:
     """Mixin: ``signal_lm`` and ``signal_squared_integral`` from ``_kernel_terms``."""
 
+    def _kernel_terms(self, acquisition_scheme, **kwargs):
+        """``(M, pre)`` of the model's ``E(n) = pre * exp(-n^T M n)``; the model supplies it."""
+        raise NotImplementedError(f"{type(self).__name__} must define _kernel_terms()")
+
     def _require_waveform(self, acquisition_scheme, name):
-        if not hasattr(acquisition_scheme, '_G') or acquisition_scheme._G is None:
+        # the public record: an AcquisitionScheme carries its sequence as ``waveform`` and reads one measurement with
+        # ``waveform_of`` (the private shared grid is not touched, so it is not built here)
+        if getattr(acquisition_scheme, 'waveform', None) is None or not hasattr(acquisition_scheme, 'waveform_of'):
             raise ValueError(
-                f"{name}() requires AcquisitionScheme with stored waveform "
-                "(_G). Use AcquisitionScheme.from_waveform().")
+                f"{name}() requires an AcquisitionScheme that holds its waveform "
+                "(built with AcquisitionScheme.from_waveform(), from_pgse(), ...).")
 
     def signal_lm(self, acquisition_scheme, l_max=8, **kwargs):
         """Tournier real-harmonic coefficients ``E_lm`` of ``E(n)`` per measurement, up to even order ``l_max``.
@@ -27,7 +33,7 @@ class GaussianKernelLM:
         (``SD1WatsonDistributed`` derives it from ``kappa`` and a tolerance, and refuses one that cannot meet it).
         """
         self._require_waveform(acquisition_scheme, 'signal_lm')
-        l_max = _even_order(l_max)
+        l_max = even_order(l_max, 'l_max')
         M, pre = self._kernel_terms(acquisition_scheme, **kwargs)
         n_coef = (l_max + 1) * (l_max + 2) // 2
         E_lm = np.zeros((len(pre), n_coef), dtype=np.float64)
@@ -42,7 +48,29 @@ class GaussianKernelLM:
         return np.array([gaussian_kernel_squared_integral(M[m], pre[m]) for m in range(len(pre))])
 
 
-def _even_order(l_max):
-    if int(l_max) != l_max or l_max < 0 or l_max % 2:
-        raise ValueError(f"l_max must be a non-negative even integer, got {l_max!r}")
-    return int(l_max)
+def even_order(value, name):
+    """``value`` as a non-negative even ``int``; anything else (NaN, infinity, a fraction, an odd or negative number,
+    a non-number) is refused by the parameter's ``name``."""
+    if isinstance(value, (str, bytes, bool, np.bool_)):
+        raise ValueError(f"{name} must be a non-negative even integer, got {value!r}")
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a non-negative even integer, got {value!r}") from None
+    if not np.isfinite(x) or x != int(x) or x < 0 or int(x) % 2:
+        raise ValueError(f"{name} must be a non-negative even integer, got {value!r}")
+    return int(x)
+
+
+def require_set(value, name, owner):
+    """``value`` as a finite float, or a ``ValueError`` naming the parameter ``name`` of ``owner`` that is missing
+    (neither given as a keyword nor set at construction) or not a finite number."""
+    if value is None:
+        raise ValueError(f"{owner}: '{name}' is not set; give it as a keyword or at construction")
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{owner}: '{name}' must be a finite number, got {value!r}") from None
+    if not np.isfinite(x):
+        raise ValueError(f"{owner}: '{name}' must be a finite number, got {value!r}")
+    return x

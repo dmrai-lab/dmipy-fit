@@ -27,12 +27,13 @@ from dmipy_replay.sequences import ogse
 from scipy.special import dawsn, eval_legendre, ive
 
 from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
-from dmipy_fit.distributions.distribute_models import SD1WatsonDistributed
+from dmipy_fit.distributions.distribute_models import SD1WatsonDistributed, SD2BinghamDistributed
 from dmipy_fit.signal_models.cylinder_models import (
     C4CylinderGaussianPhaseApproximation as C4, perpendicular_exponent_tensor)
+from dmipy_fit.signal_models.cylinder_models import C1Stick
 from dmipy_fit.signal_models.gaussian_models import G2Zeppelin
 from dmipy_fit.utils.sh_analytical import (
-    MIN_TRUNCATION_TOLERANCE, gaussian_kernel_squared_integral, gaussian_signal_lm, watson_tail_energy,
+    MIN_TRUNCATION_TOLERANCE, gaussian_kernel_squared_integral, gaussian_signal_lm,
     watson_truncation_bound)
 
 DIAMETER = 5e-6
@@ -171,30 +172,221 @@ def test_truncation_bound_holds_against_converged_value(kappa):
         assert error <= bound + 1e-12, (kappa, L, error, bound)
 
 
-@pytest.mark.parametrize("kappa", [0.3, 1.0, 4.0, 8.0, 16.0, 31.8])
-@pytest.mark.parametrize("tolerance", [1e-4, 1e-7])
-def test_watson_coefficients_are_accurate_at_the_derived_order(kappa, tolerance):
-    """The order the rule reaches (from the Watson side alone, an upper bound on the model's) is one where
-    ``watson_sh`` is still accurate: a coefficient error ``e`` moves the signal by at most ``sqrt(4 pi) e`` (``|E| <= 1``,
-    Cauchy-Schwarz), so it must stay under the tolerance divided by that."""
-    L = next((L for L in range(4, 41, 4) if np.sqrt(4 * np.pi * watson_tail_energy(kappa, L)) <= tolerance), None)
-    if L is None:
-        pytest.skip("beyond the ceiling of 40: the model refuses it (see the refusal test)")
-    got = np.asarray(watson_sh(np.array([0.0, 0.0, 1.0]), kappa, l_max=L))
-    assert np.max(np.abs(got - _zonal_watson(kappa, L))) < tolerance / np.sqrt(4 * np.pi)
+@pytest.mark.parametrize("kappa", [0.3, 1.0, 4.0, 16.0, 32.0])
+def test_stable_watson_coefficients_are_accurate_at_every_order(kappa):
+    """The zonal ratios against a quadrature of five times the nodes (order 60, where the upward recurrence of
+    ``watson_sh`` has lost every digit at small kappa); the integrands are entire, so both are converged."""
+    from dmipy_fit.utils.sh_analytical import watson_zonal_ratios_stable
+    t, wt = np.polynomial.legendre.leggauss(2000)
+    e = np.exp(kappa * (t * t - 1.0))
+    expected = np.array([np.sum(wt * eval_legendre(order, t) * e) for order in range(0, 61, 2)]) / np.sum(wt * e)
+    np.testing.assert_allclose(watson_zonal_ratios_stable(kappa, 60), expected, rtol=0, atol=5e-11)    # the rounding of a 2000-node sum of order-60 Legendre values is ~1e-11
 
 
-def test_derived_l_max_at_kappa_16_is_above_8_and_meets_the_tolerance():
-    """The rule's order for kappa = 16 at the default tolerance: the smallest of 4, 8, ... whose bound is within it."""
-    model = SD1WatsonDistributed([C4()])
-    scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
+def test_stable_watson_sh_equals_watson_sh_where_that_is_accurate():
+    from dmipy_fit.utils.sh_analytical import watson_sh_stable
+    mu = np.array([0.3, -0.4, 0.8])
+    np.testing.assert_allclose(watson_sh_stable(mu, 2.5, 8), watson_sh(mu, 2.5, l_max=8), atol=1e-13)
+
+
+def _observe_orders(monkeypatch):
+    """The harmonic orders the model actually expands at: every call that turns a kernel into a dispersed signal."""
+    from dmipy_fit.distributions import distribute_models
+    orders = []
+    real = distribute_models.watson_sh_stable
+
+    def spy(mu, kappa, l_max):
+        orders.append(int(l_max))
+        return real(mu, kappa, l_max)
+    monkeypatch.setattr(distribute_models, 'watson_sh_stable', spy)
+    return orders
+
+
+def _per_row_first_order(scheme, kappa, tolerance):
+    """For each measurement, the smallest of 8, 12, ..., 40 whose bound is within ``tolerance`` (none: 0)."""
     c4 = C4()
     sq = c4.signal_squared_integral(scheme, diameter=DIAMETER, lambda_par=D)
-    bounds = {L: float(np.max(watson_truncation_bound(
-        c4.signal_lm(scheme, l_max=L, diameter=DIAMETER, lambda_par=D), sq, KAPPA, L))) for L in range(4, 41, 4)}
-    chosen = min(L for L, b in bounds.items() if b <= model.sh_tolerance)
-    assert chosen > 8 and bounds[8] > model.sh_tolerance
-    assert watson_tail_energy(KAPPA, 8) > watson_tail_energy(KAPPA, chosen)
+    first = np.zeros(scheme.number_of_measurements, dtype=int)
+    for L in range(40, 7, -4):
+        bound = watson_truncation_bound(c4.signal_lm(scheme, l_max=L, diameter=DIAMETER, lambda_par=D), sq, kappa, L)
+        first[bound <= tolerance] = L
+    return first
+
+
+def _multi_scheme():
+    """Four measurements: a rest row (no gradient), x, an oblique and a y gradient, at different amplitudes."""
+    delta = 13e-3
+    directions = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8], [0.0, 1.0, 0.0]])
+    amplitude = np.array([0.0, 0.3, 0.3, 0.12])
+    seq = ogse(directions, np.full(4, 1 / (2.0 * delta)), np.full(4, delta), shape="trapezoid",
+               Delta=delta + REFOCUSING_GAP, gradient_strengths=amplitude)
+    return AcquisitionScheme(seq, require_b0=False)
+
+
+def _kw(model, kappa, diameter=DIAMETER, mu=(0.4, 0.3)):
+    odi = 2.0 / np.pi * np.arctan(1.0 / kappa)
+    return {n: (list(mu) if n.endswith('mu') else odi if n.endswith('odi') else diameter if 'diameter' in n else D)
+            for n in model.parameter_names}
+
+
+@pytest.mark.parametrize("kappa", [4.0, 16.0])
+def test_model_expands_at_the_largest_row_requirement(kappa, monkeypatch):
+    """Observed, not recomputed: the order the model expands at is the smallest whose bound holds for EVERY row (the
+    rows need different orders here, so a bound taken over the wrong rows, or an order stepped past the first
+    acceptable one, changes it)."""
+    scheme = _multi_scheme()
+    model = SD1WatsonDistributed([C4()])
+    per_row = _per_row_first_order(scheme, kappa, model.sh_tolerance)
+    assert per_row.min() < per_row.max() and per_row.min() > 0, per_row    # the rows disagree: masking would show
+    orders = _observe_orders(monkeypatch)
+    model(scheme, **_kw(model, kappa))
+    assert orders == [per_row.max()]
+
+
+def test_explicit_order_is_refused_if_any_row_fails_it(monkeypatch):
+    scheme = _multi_scheme()
+    model = SD1WatsonDistributed([C4()], l_max=8)
+    per_row = _per_row_first_order(scheme, KAPPA, model.sh_tolerance)
+    assert per_row.min() <= 8 < per_row.max()             # the rest row meets order 8, the others do not
+    with pytest.raises(ValueError, match=r"l_max=8 cannot meet sh_tolerance"):
+        model(scheme, **_kw(model, KAPPA))
+
+
+# ----------------------------------------------------------------------------------------------------------
+# an order that passes the check is physical and within tolerance (small kappa, high order)
+# ----------------------------------------------------------------------------------------------------------
+
+def _held_tensor_dense(G, dt):
+    from dmipy_fit.signal_models.tests.test_c4_waveform_exponent import dense_held_tensor
+    return dense_held_tensor(G, dt)
+
+
+def _sphere_grid(n):
+    z, w = np.polynomial.legendre.leggauss(n)
+    phi = np.arange(2 * n) * np.pi / n
+    x = np.sqrt(1 - z ** 2)[:, None] * np.cos(phi)
+    y = np.sqrt(1 - z ** 2)[:, None] * np.sin(phi)
+    pts = np.stack((x, y, np.broadcast_to(z[:, None], x.shape)), axis=-1).reshape(-1, 3)
+    return pts, np.repeat(w * np.pi / n, 2 * n)
+
+
+def _brute_force_dispersed(scheme, kappa):
+    """Watson average about z of the dense held-bin exponent, by quadrature on the sphere (no harmonics)."""
+    G, dt = scheme.waveform_of(0)
+    gam = _held_tensor_dense(G, dt)
+    B = scheme.btensor()[0]
+    u, w = _sphere_grid(96)
+    E = np.exp(-np.trace(gam) - np.einsum('ni,ij,nj->n', u, D * B - gam, u))
+    W = np.exp(kappa * u[:, 2] ** 2)
+    return float((w * W) @ E / (w @ W))
+
+
+@pytest.mark.parametrize("kappa", [1.0, 4.0])
+@pytest.mark.parametrize("l_max", [None, 16, 24, 32, 40, 42])
+def test_accepted_order_is_physical_and_within_tolerance(kappa, l_max):
+    """A 5 um cylinder, one-lobe 13 ms, 300 mT/m: the converged attenuation at kappa = 1 is 0.18628. With
+    ``sh_tolerance=1e-7`` every order that passes the bound must give that within 1e-7, not a value that the included
+    coefficients' round-off has made negative (the analytic Watson coefficients gave -0.87 at order 32, -1.1e5 at 40).
+    The expected value is a brute-force sphere quadrature of the dense held-bin exponent."""
+    scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
+    model = SD1WatsonDistributed([C4()], l_max=l_max, sh_tolerance=1e-7)
+    got = float(model(scheme, **_kw(model, kappa, mu=(0.0, 0.0)))[0])
+    assert 0.0 <= got <= 1.0
+    assert abs(got - _brute_force_dispersed(scheme, kappa)) <= model.sh_tolerance
+
+
+def test_an_unphysical_dispersed_attenuation_is_refused_not_returned(monkeypatch):
+    """Where the included coefficients are wrong (here: scaled by 1e6) the check on the result refuses by name."""
+    from dmipy_fit.distributions import distribute_models
+    real = distribute_models.watson_sh_stable
+    monkeypatch.setattr(distribute_models, 'watson_sh_stable', lambda mu, kappa, l_max: 1e6 * real(mu, kappa, l_max))
+    model = SD1WatsonDistributed([C4()], l_max=16)
+    with pytest.raises(ValueError, match=r"l_max=16 gives an unphysical attenuation"):
+        model(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), **_kw(model, 4.0))
+
+
+# ----------------------------------------------------------------------------------------------------------
+# kernels with an order of their own keep it (the call signature that worked before)
+# ----------------------------------------------------------------------------------------------------------
+
+def _fixed_order_stick():
+    """A stick whose ``signal_lm`` was written for the fixed-order call: explicit compartment keywords, no ``l_max``."""
+    stick = C1Stick()
+    kernel = C1Stick.signal_lm
+
+    def signal_lm(acquisition_scheme, *, mu, lambda_par):
+        return kernel(stick, acquisition_scheme, lambda_par=lambda_par)
+    setattr(stick, 'signal_lm', signal_lm)
+    return stick
+
+
+def _bingham_kw(model):
+    given = dict(mu=[0., 0.], lambda_par=D, odi=.5, beta_fraction=.2, psi=.1)
+    return {name: given[next(k for k in given if name.endswith('_' + k))] for name in model.parameter_names}
+
+
+def test_bingham_accepts_a_fixed_order_kernel():
+    scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
+    got = SD2BinghamDistributed([_fixed_order_stick()])
+    ref = SD2BinghamDistributed([C1Stick()])
+    value = got(scheme, **_bingham_kw(got))
+    assert value.shape == (1,) and 0 < value[0] <= 1
+    np.testing.assert_allclose(value, ref(scheme, **_bingham_kw(ref)), rtol=0, atol=1e-14)   # the same order 8
+
+
+def test_watson_keeps_the_fixed_order_of_a_kernel_that_takes_none():
+    """No ``l_max`` argument: the kernel's own order is used, as before; asking for one is refused, by name."""
+    scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
+    model = SD1WatsonDistributed([_fixed_order_stick()])
+    kw = _kw(model, 4.0)
+    value = model(scheme, **kw)
+    assert value.shape == (1,) and 0 < value[0] <= 1
+    ref = SD1WatsonDistributed([C1Stick()], l_max=8, sh_tolerance=1.0)(scheme, **_kw(
+        SD1WatsonDistributed([C1Stick()]), 4.0))
+    assert abs(value[0] - ref[0]) < 1e-3          # the order-8 expansion at kappa 4, up to the truncation of 8
+    with pytest.raises(ValueError, match="l_max=8 was requested"):
+        SD1WatsonDistributed([_fixed_order_stick()], l_max=8)(scheme, **kw)
+
+
+# ----------------------------------------------------------------------------------------------------------
+# refusals name the argument
+# ----------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("given", [np.nan, np.inf, -np.inf, 7, -2, 2.5, "8", True])
+def test_bad_order_is_refused_by_parameter_name(given):
+    with pytest.raises(ValueError, match="l_max"):
+        SD1WatsonDistributed([C4()], l_max=given)
+    with pytest.raises(ValueError, match="l_max"):
+        C4().signal_lm(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), l_max=given, diameter=DIAMETER, lambda_par=D)
+
+
+@pytest.mark.parametrize("given", [np.nan, -1.0, 0.0])
+def test_bad_tolerance_is_refused_by_parameter_name(given):
+    with pytest.raises(ValueError, match="sh_tolerance"):
+        SD1WatsonDistributed([C4()], sh_tolerance=given)
+
+
+def test_waveform_kernels_read_the_public_waveform_record_only():
+    """``signal_lm`` / ``signal_squared_integral`` need the scheme's waveform, read through ``waveform`` and
+    ``waveform_of``; the private shared grid ``_G`` is never probed (reading it builds it)."""
+    base = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
+
+    class PublicOnly:
+        waveform = object()
+        waveform_of = staticmethod(base.waveform_of)
+        btensor = staticmethod(base.btensor)
+
+        @property
+        def _G(self):
+            raise AssertionError("the private grid was read")
+    scheme = PublicOnly()
+    G2Zeppelin().signal_lm(scheme, lambda_par=D, lambda_perp=0.5 * D)
+    G2Zeppelin().signal_squared_integral(scheme, lambda_par=D, lambda_perp=0.5 * D)
+
+    class NoWaveform:
+        waveform = None
+    with pytest.raises(ValueError, match="signal_lm"):
+        G2Zeppelin().signal_lm(NoWaveform(), lambda_par=D, lambda_perp=0.5 * D)
 
 
 # ----------------------------------------------------------------------------------------------------------
