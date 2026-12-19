@@ -443,7 +443,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/pgse/A": {
-    "sha256": "19be0933390109dfb5d13a3037cb54273b823504b0b58667ebfacb3fdbc8c074",
+    "sha256": "e52a4dfb85372a8c07310faef5f5860393381ad700011f99950ce5335ea827a6",
     "shape": [
      32,
      45
@@ -452,7 +452,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/pgse/B": {
-    "sha256": "25bdd9008c78f47d49ab04ba76a2606a0880ae12bf0d9d907d450f982090c4e5",
+    "sha256": "ece7d32e6c2aa7b127d1995e6a2a7e830bfc7063c6d5bf25d0c45e0f286cf1ae",
     "shape": [
      32,
      45
@@ -461,7 +461,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/pte/A": {
-    "sha256": "49faaa189caac7233544611cdf706268673e6463b4ad85166cebe1f9c2212448",
+    "sha256": "5ce851703cf7663de2c87de132a7032359e0b8df7b0e777dbfe9976c37550818",
     "shape": [
      4,
      45
@@ -470,7 +470,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/pte/B": {
-    "sha256": "a8d55ac7ac73f2e4196776b1f94b1fb3c39583b0077fe3be4ed742107cc4b9a1",
+    "sha256": "01b5608184be6bee65f2b2b7cd6be39b76bfd7fff67d5616076d03c210f3307b",
     "shape": [
      4,
      45
@@ -479,7 +479,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/ste/A": {
-    "sha256": "52a4a7e1ea287ae9c90118432fbe54edfa8a45937870ad80294deefb941b0d35",
+    "sha256": "2107859f639d7be4bfca1dc8010a95d24bd6e1c934700acbff85fa928738d928",
     "shape": [
      4,
      45
@@ -488,7 +488,7 @@
     "bitwise": true
    },
    "numpy/C4.signal_lm/ste/B": {
-    "sha256": "9e44c8f101984e7bf3744ff44f0793daba11190836f92901b93eaf79d13d5ede",
+    "sha256": "0fd7f50eaf6fb3fb671d9df2479ddeead1edb2dcaa52dbb4aee46e7cebdbad6b",
     "shape": [
      4,
      45
@@ -545,7 +545,7 @@
     "bitwise": true
    },
    "numpy/C4/mixed/A": {
-    "sha256": "0b750373dafdda45639eb6ceca25bdc18fc380dc246990ac8853dd247168e67e",
+    "sha256": "5f21efdccbe1c39a692e59171c5d5e6c6744edf7736b4e143e6550527609fbc8",
     "shape": [
      40
     ],
@@ -553,7 +553,7 @@
     "bitwise": true
    },
    "numpy/C4/mixed/B": {
-    "sha256": "404099a3dc3bf239a73da271d8797d6aca06cb71f09195e7df3f23b085a7d4ca",
+    "sha256": "00c1ecc6cfd76eae1c3de5bce24e2c500a45eb4138c71ec8c93dbcc9dcdddce1",
     "shape": [
      40
     ],
@@ -561,7 +561,7 @@
     "bitwise": true
    },
    "numpy/C4/mixed/C": {
-    "sha256": "b02e3416dde6c7e8dfc1b73bf96fd1ae6039ceca539ea3fc1ad7c465506d76d3",
+    "sha256": "fead354e02d099bd9eaf6419d9ed33b6e6c9012b55a2a9ca2d215844b0e80802",
     "shape": [
      40
     ],
@@ -569,7 +569,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse/A": {
-    "sha256": "ae9fba1f84b72a48bf4490bf5e00bf1564d661aa7ab47e6a574fc0c9d54cf5b7",
+    "sha256": "65835886f3974c43ab51f4ada4671ef22f160e0ae2c71e91fdde1bae758be7ba",
     "shape": [
      8
     ],
@@ -577,7 +577,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse/B": {
-    "sha256": "832e43ee7837f4e9204ac93a91305305df33be1d29c18cd49033775c1ce45686",
+    "sha256": "490f5d92ace922d108ba37445da848307308008c7997cd1a062ce7e9d55f2d24",
     "shape": [
      8
     ],
@@ -585,7 +585,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse/C": {
-    "sha256": "d64aa528a8c2595f8f99992bd72b146539fe318383c3c83764cff5c1c0c514d7",
+    "sha256": "7496b1f29e263c09f6185474a35118a876e037b74fe10c383f01550a4b4ecdd4",
     "shape": [
      8
     ],
@@ -593,7 +593,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse_trap/A": {
-    "sha256": "962726a17c2b720d7e64e8527e4f112a34322da096997926970bc1223e78b85a",
+    "sha256": "6b3e61bb1be55365347da5b62362b208b13c4ede0bd8068270d4aafccc8ee48f",
     "shape": [
      8
     ],
@@ -601,7 +601,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse_trap/B": {
-    "sha256": "6553daf6c2d03551e876c13852311ec967f62389f98334b0e3ae3c4f465d2314",
+    "sha256": "e7e780f3ef3ddea3a913fa1f13cae4532491c78517b1113e5b74edba290c2801",
     "shape": [
      8
     ],
@@ -609,7 +609,7 @@
     "bitwise": true
    },
    "numpy/C4/ogse_trap/C": {
-    "sha256": "6acd7b323627cb202446418ee68fa215cf810ac07467ff68822ef4c468dcd26b",
+    "sha256": "2a481cdbed20b7a74377c217301a877665aba0d6a4e2dbd83cfbc4a9438f7923",
     "shape": [
      8
     ],
@@ -665,7 +665,7 @@
     "bitwise": true
    },
    "numpy/C4/pte/A": {
-    "sha256": "44b6d5a60c5b6451ac105f41bffbc82a2c7f113b00d6616618c6ef42fb200138",
+    "sha256": "19866657114508cb91c7e4b2e8293ca7e5d37fca86a3df356126fef874eb60f2",
     "shape": [
      4
     ],
@@ -673,7 +673,7 @@
     "bitwise": true
    },
    "numpy/C4/pte/B": {
-    "sha256": "5387e9fd9e9412a3885a32246b9da324ef7e63e4347a4e77a6aa7ead27304e13",
+    "sha256": "316470a3f888c34a596e6161c3bf892e43d389abdce6ac9e1fb2664e5386d412",
     "shape": [
      4
     ],
@@ -681,7 +681,7 @@
     "bitwise": true
    },
    "numpy/C4/pte/C": {
-    "sha256": "59f8c264978087b80eba081198272395a1aca3f8a8dadbfa8ad5db9f99758246",
+    "sha256": "f5b453825e02964527e5dd9ae94d1f0ded61e40a78beb5931af27131a541e46d",
     "shape": [
      4
     ],
@@ -689,7 +689,7 @@
     "bitwise": true
    },
    "numpy/C4/ste/A": {
-    "sha256": "a55b65284fdbf23f69b13a730be44159d292e01a2ca703b0e45d3a797f5e634a",
+    "sha256": "90b99eaa9288222e94c83da04d3c705903705f64321725914798c0f4e34a9f0c",
     "shape": [
      4
     ],
@@ -697,7 +697,7 @@
     "bitwise": true
    },
    "numpy/C4/ste/B": {
-    "sha256": "3e51f44f7cc2290f79ace23e8e22cf789bec8e7a1ed943a12abab5a3a0bb96b5",
+    "sha256": "c799838c36760dcddadfcbf465aa6e74991e2488ef8f62597b43bea682fff60b",
     "shape": [
      4
     ],
@@ -705,7 +705,7 @@
     "bitwise": true
    },
    "numpy/C4/ste/C": {
-    "sha256": "e83ebd8c380f98f505a0e23e6ccec2d877fc0ccf67a4a15b6f98b0e2bfadc5a1",
+    "sha256": "2ada066918040db52290dfdcb985366a14e518f82f493d00f191458762f523e2",
     "shape": [
      4
     ],
@@ -2129,7 +2129,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_cylinder_zeppelin/pgse": {
-    "sha256": "6b0135450ef65504a2404536fa642307a8dfbd2a116f07191c0f31b2bfb6c0ae",
+    "sha256": "188bf5e924356f272a70ea2a7d76b5cdcec9c7273d0854471de57ee3768174d6",
     "shape": [
      32
     ],
@@ -2153,7 +2153,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/pgse": {
-    "sha256": "e12e5495d6b1b3c841496746fea4d642a5bb75efb179233a6fdc63776d3342a6",
+    "sha256": "e428afb78a9389091be1b4b2b675e9c6ea418385f12f586a1efe1f01fd15048f",
     "shape": [
      32
     ],
@@ -2161,7 +2161,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/pte": {
-    "sha256": "cc4f19a0ecc4380d216bffa3bea87297f5f41e92470ddccbe6ad1f9a836fed0b",
+    "sha256": "1e32e1dea7604619511e5e2451199ada6cd7115510486e5ad78920880d0f4266",
     "shape": [
      4
     ],
@@ -2473,7 +2473,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddi/pgse": {
-    "sha256": "3623185d23959aa369185426ceefa09959d3b8813d6b4a5d56cc623768fdc2ed",
+    "sha256": "355a9b895bdf731f38a6744f1acacdfb20e16c08da51ed5d327718689f70592b",
     "shape": [
      32
     ],
@@ -2489,7 +2489,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddida/pgse": {
-    "sha256": "3b35047e1fcf40a06f473bca73821e52314135be551b518ad5c110af696a4e27",
+    "sha256": "c543d70de3aeb049acba0bc480509c388a348700a919da1266abb55c0294232d",
     "shape": [
      32
     ],
@@ -2625,7 +2625,7 @@
     "bitwise": true
    },
    "numpy/composite/single.c4/ogse": {
-    "sha256": "53a6503daadc7c3722ad9d2da2a95a094b7de892f87494e1e89d9f3240b6e281",
+    "sha256": "931a91621ba168169da72da8156af9845e63198d364d4d33af2fdc12619d445a",
     "shape": [
      8
     ],
@@ -5423,6 +5423,50 @@
      "jax_f64/sm_forward/sandi/shell",
      "jax_f64/sm_forward/sandix/meas",
      "jax_f64/sm_forward/sandix/shell"
+    ]
+   }
+  },
+  {
+   "environment": {
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "jax": "0.12.0.1",
+    "jaxlib": "0.12.0.1",
+    "dmipy-sim": "3.0.1@62ffbea1512a4be0062233dcee391b6c5d51aeaf",
+    "dmipy-replay": "0.3.4@4d74c3b2e60a56a907cf768ce0f28fe1b05baecc",
+    "dmipy-analytic": "3.1.0@38120713501708f7f59a26916a2311123d5798b1"
+   },
+   "keys": {
+    "numpy": [
+     "numpy/C4.signal_lm/pgse/A",
+     "numpy/C4.signal_lm/pgse/B",
+     "numpy/C4.signal_lm/pte/A",
+     "numpy/C4.signal_lm/pte/B",
+     "numpy/C4.signal_lm/ste/A",
+     "numpy/C4.signal_lm/ste/B",
+     "numpy/C4/mixed/A",
+     "numpy/C4/mixed/B",
+     "numpy/C4/mixed/C",
+     "numpy/C4/ogse/A",
+     "numpy/C4/ogse/B",
+     "numpy/C4/ogse/C",
+     "numpy/C4/ogse_trap/A",
+     "numpy/C4/ogse_trap/B",
+     "numpy/C4/ogse_trap/C",
+     "numpy/C4/pte/A",
+     "numpy/C4/pte/B",
+     "numpy/C4/pte/C",
+     "numpy/C4/ste/A",
+     "numpy/C4/ste/B",
+     "numpy/C4/ste/C",
+     "numpy/composite/dist.watson_cylinder_zeppelin/pgse",
+     "numpy/composite/dist.watson_stick_zeppelin/pgse",
+     "numpy/composite/dist.watson_stick_zeppelin/pte",
+     "numpy/composite/ref.noddi/pgse",
+     "numpy/composite/ref.noddida/pgse",
+     "numpy/composite/single.c4/ogse"
     ]
    }
   }
