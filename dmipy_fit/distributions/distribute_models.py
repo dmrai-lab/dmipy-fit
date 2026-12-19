@@ -521,13 +521,14 @@ class DistributedModel:
                 # digit above order ~24 at small kappa
                 S = E_lm @ watson_sh_stable(mu_cart, kappa, L)
                 # the bound covers the omitted orders; this covers the ones included. A diffusion attenuation is in
-                # [0, 1]; a value outside it beyond the tolerance means the coefficients are not to be trusted
+                # [0, 1]; a value outside it beyond the tolerance means the coefficients are not to be trusted, and a
+                # value outside it within the tolerance is the expansion's ringing: clipped into [0, 1]
                 if not (np.all(np.isfinite(S)) and np.all(S >= -tol) and np.all(S <= 1.0 + tol)):
                     raise ValueError(
                         "{}: l_max={} gives an unphysical attenuation (range {:.4g} to {:.4g}) for '{}' at "
                         "kappa={:.4g}; use a lower l_max or leave it unset.".format(
                             type(self).__name__, L, float(np.nanmin(S)), float(np.nanmax(S)), model_name, kappa))
-                return S
+                return np.clip(S, 0.0, 1.0)
         if self.l_max is not None:
             raise ValueError(
                 "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
@@ -874,8 +875,10 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         Watson density's harmonics, truncated at an order ``l_max``. The error of that truncation is bounded
         (``utils.sh_analytical.watson_truncation_bound``: Cauchy-Schwarz on the orders above ``l_max``) and
         ``l_max`` is the smallest of 8, 12, ..., 40 whose bound is within ``sh_tolerance`` (an absolute
-        attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Not below
-        ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``.
+        attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Finite, and not below
+        ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``. The same tolerance is the physical-range contract: the
+        dispersed attenuation is returned inside [0, 1]; a value outside it by no more than ``sh_tolerance`` is clipped
+        to the bound, one beyond it is refused.
     l_max: int or None,
         an even order to use instead of the derived one; refused, by name, where its bound exceeds
         ``sh_tolerance``.
@@ -883,10 +886,10 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
     _model_type = 'SphericalDistributedModel'
 
     def __init__(self, models, parameter_links=None, *, sh_tolerance=DEFAULT_SH_TOLERANCE, l_max=None):
-        if not sh_tolerance >= MIN_TRUNCATION_TOLERANCE:
+        if not (np.isfinite(sh_tolerance) and sh_tolerance >= MIN_TRUNCATION_TOLERANCE):
             raise ValueError(
-                "SD1WatsonDistributed: sh_tolerance={!r} is below {:g}, the smallest the truncation bound "
-                "resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
+                "SD1WatsonDistributed: sh_tolerance={!r} is not finite or is below {:g}, the smallest the truncation "
+                "bound resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
         self.sh_tolerance = float(sh_tolerance)
         self.l_max = None if l_max is None else even_order(l_max, "SD1WatsonDistributed: l_max")
         self.models = models

@@ -594,20 +594,26 @@ class C4CylinderGaussianPhaseApproximation(
         osc_freq = getattr(acquisition_scheme, 'oscillation_frequency', None)
 
         # ------------------------------------------------------------------
-        # Gamma_lm path: waveform with rotating gradient directions.
-        # Triggered when _G is stored AND the gradient direction actually
-        # rotates across timesteps (colinear waveforms stay on the existing
-        # PGSE/OGSE paths which are more accurate for fixed directions).
+        # Gamma_lm path: waveform rows with rotating gradient directions.
+        # Decided per row: a row whose gradient direction rotates across timesteps takes the exponent of its played
+        # waveform; a colinear row stays on the existing PGSE/OGSE paths (more accurate for a fixed direction), so a
+        # row's value does not depend on the other rows of the scheme.
         # Guard R < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
         # ------------------------------------------------------------------
         _G = getattr(acquisition_scheme, '_G', None)
-        if (_G is not None and R < 1e-3
-                and _waveform_directions_rotate(_G)):
+        rotating = None
+        if _G is not None and R < 1e-3:
+            rotating = _waveform_rows_rotate(_G)
+            if not rotating.any():
+                rotating = None
+        if rotating is not None:
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
             # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
             M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
-            return np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
+            E_rotating = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
+            if rotating.all():
+                return E_rotating
 
         g = acquisition_scheme.gradient_strengths
         delta = acquisition_scheme.delta
@@ -662,6 +668,8 @@ class C4CylinderGaussianPhaseApproximation(
                     E_perpendicular[m] = np.exp(-np.sum(mu_perpendicular_plane * Gam))   # tr[(I - mu mu^T) Gamma]
 
         E = E_parallel * E_perpendicular
+        if rotating is not None:
+            E = np.where(rotating, E_rotating, E)
         return E
 
     def signal_from_gamma_lm(self, acquisition_scheme, **kwargs):
@@ -809,7 +817,12 @@ def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gam
 
 
 def _waveform_directions_rotate(G):
-    """Return True if any measurement in G has non-colinear gradient directions.
+    """Return True if any measurement in G has non-colinear gradient directions (see ``_waveform_rows_rotate``)."""
+    return bool(np.any(_waveform_rows_rotate(G)))
+
+
+def _waveform_rows_rotate(G):
+    """Per measurement: True where its gradient directions are not colinear.
 
     Parameters
     ----------
@@ -818,7 +831,7 @@ def _waveform_directions_rotate(G):
 
     Returns
     -------
-    bool
+    ndarray of bool, shape (n_m,)
     """
     G_f = G.astype(np.float64)
     mag = np.linalg.norm(G_f, axis=-1, keepdims=True)  # (n_m, n_t, 1)
@@ -826,7 +839,7 @@ def _waveform_directions_rotate(G):
     # the reference direction is the largest sample's: the first may be zero (a ramp starts from rest)
     ref = np.take_along_axis(G_hat, np.argmax(mag, axis=1)[:, None, :], axis=1)   # (n_m, 1, 3)
     cross = np.cross(G_hat, ref)                        # (n_m, n_t, 3)
-    return bool(np.any(np.linalg.norm(cross, axis=-1) > 1e-6))
+    return np.any(np.linalg.norm(cross, axis=-1) > 1e-6, axis=1)
 
 
 def E_lm_from_exponent_coeffs(c0, c2m, l_max=4):
