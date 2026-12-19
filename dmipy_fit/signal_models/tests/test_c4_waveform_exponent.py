@@ -156,6 +156,14 @@ def test_direct_and_harmonic_kernel_agree_on_oscillating_gradients(direction, th
     assert np.all(np.abs(direct_exponent - (-np.log(kernel))) <= tolerance)
 
 
+def test_huge_exponent_underflows_to_zero_not_nan():
+    """A large axial diffusivity makes the kernel's constant factor underflow while its angular factor overflows;
+    the direct call sums the exponent first and returns 0 (as it did), not 0 * inf = nan."""
+    scheme = rotating_scheme()
+    signal = C4()(scheme, mu=[0.3, 0.5], lambda_par=0.5, diameter=DIAMETER)
+    assert np.all(np.isfinite(signal)) and np.all(signal >= 0)
+
+
 def test_rotation_is_detected_when_the_waveform_starts_at_rest():
     """The detector's reference direction is not the first sample's, which a ramp leaves at zero."""
     from dmipy_fit.signal_models.cylinder_models import _waveform_directions_rotate

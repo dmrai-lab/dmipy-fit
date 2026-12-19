@@ -605,8 +605,9 @@ class C4CylinderGaussianPhaseApproximation(
                 and _waveform_directions_rotate(_G)):
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
-            M, pre = self._kernel_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
-            return pre * np.exp(-np.einsum('i,mij,j->m', mu_cart, M, mu_cart))
+            # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
+            M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
+            return np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
 
         g = acquisition_scheme.gradient_strengths
         delta = acquisition_scheme.delta
@@ -715,7 +716,12 @@ class C4CylinderGaussianPhaseApproximation(
         return cylinder.gaussian_phase_gamma_lm(gamma_lm, b_par, mu_cart, diameter, D, lambda_par)
 
     def _kernel_terms(self, acquisition_scheme, **kwargs):
-        """``E(n) = pre * exp(-n^T M n)`` for the axis ``n``, from the cylinder's Gaussian-phase exponent
+        """``(M, pre)`` with ``pre = exp(-phi0)`` (see :meth:`_kernel_exponent_terms`)."""
+        M, phi0 = self._kernel_exponent_terms(acquisition_scheme, **kwargs)
+        return M, np.exp(-phi0)
+
+    def _kernel_exponent_terms(self, acquisition_scheme, **kwargs):
+        """``(M, phi0)`` of ``E(n) = exp(-phi0 - n^T M n)`` for the axis ``n``, from the cylinder's Gaussian-phase exponent
         ``phi(n) = tr[(I - n n^T) Gamma] + lambda_par n^T B n``.
 
         ``Gamma`` (:func:`perpendicular_exponent_tensor`) is the exponent's own coefficient tensor of the played
@@ -740,7 +746,7 @@ class C4CylinderGaussianPhaseApproximation(
             trB = float(np.trace(B[m]))
             M[m] = -(Gam - tr_gam / 3.0 * I3) + lambda_par * (B[m] - trB / 3.0 * I3)
             phi0[m] = (2.0 / 3.0) * tr_gam + lambda_par * trB / 3.0
-        return M, np.exp(-phi0)
+        return M, phi0
 
 
 def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
