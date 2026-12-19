@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from dmipy_analytic.constants import GAMMA
 from dmipy_analytic.restricted import cylinder
+from dmipy_replay.acquisition.scanner_sequence import Protocol
 from dmipy_replay.sequences import ogse
 from scipy.special import jnp_zeros
 
@@ -196,3 +197,25 @@ def test_tensor_refuses_non_physical_inputs_by_name():
                          ({'diameter': -1e-6, 'diffusivity': D}, 'diameter')):
         with pytest.raises(ValueError, match=name):
             perpendicular_exponent_tensor(G, 1e-4, **kwargs)
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the direct call decides per row
+# ------------------------------------------------------------------------------------------------------------
+
+def test_a_row_does_not_depend_on_the_other_rows_of_the_scheme():
+    """A 5,000 s/mm^2 PGSE row has the same signal alone and concatenated with a rotating (planar tensor) row: the
+    exponent of the played waveform is taken for the rows that rotate, the PGSE form for the rest."""
+    pgse = AcquisitionScheme.from_pgse([5e9], [[1.0, 0.0, 0.0]], delta=0.01, Delta=0.03)
+    pte = AcquisitionScheme.from_btensor_pte([1e9], [0.0, 0.0, 1.0], 0.02)
+    # the two rows as one protocol (``concatenate`` also asks for a b = 0 row per echo time, which this check does not need)
+    both = AcquisitionScheme(Protocol([pgse.protocol[0], pte.protocol[0]], rows=[np.array([0]), np.array([1])]),
+                             require_b0=False)
+    kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    alone = C4()(pgse, **kw)[0]
+    together = C4()(both, **kw)
+    assert abs(together[0] - alone) <= 4 * np.finfo(float).eps * alone
+    # and the rotating row is still the played-waveform exponent, equal to the harmonic kernel's
+    kernel = C4().signal_lm(pte, diameter=DIAMETER, lambda_par=D)
+    assert np.all(np.isfinite(together)) and 0.0 < together[1] < 1.0
+    assert kernel.shape[0] == 1

@@ -481,3 +481,69 @@ def test_zeppelin_dispersed_waveform_signal_meets_tolerance():
     W = np.exp(KAPPA * t ** 2)
     ref = np.sum(w[:, None] * W * E) / np.sum(w[:, None] * W * np.ones_like(E))
     assert abs(S - ref) <= model.sh_tolerance
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the physical range of the dispersed attenuation, and the tolerance that defines it
+# ------------------------------------------------------------------------------------------------------------
+
+STICK_D = 2.5e-9
+STICK_ODI = 0.027
+STICK_B = 4.9e9         # 4,900 s/mm^2
+STICK_ANGLE = 0.194     # rad between the fibre and the gradient
+
+
+def _linear_scheme(b_target, delta=0.02):
+    """One trapezoid-OGSE row along x, its amplitude set to give ``b_target`` (b scales with G^2)."""
+    def build(g):
+        seq = ogse(np.array([[1.0, 0.0, 0.0]]), np.array([1.0 / (2.0 * delta)]), np.array([delta]),
+                   shape="trapezoid", Delta=delta + REFOCUSING_GAP, gradient_strengths=np.array([g]))
+        return AcquisitionScheme(seq, require_b0=False)
+    g0 = 0.1
+    return build(g0 * np.sqrt(b_target / build(g0).bvalues[0]))
+
+
+def _stick_dispersed(scheme, angle, odi=STICK_ODI):
+    """The Watson-dispersed stick for a fibre ``angle`` away from the gradient (along x)."""
+    model = SD1WatsonDistributed([C1Stick()])
+    kw = {n: ([np.pi / 2.0 - angle, 0.0] if n.endswith('mu') else odi if n.endswith('odi') else STICK_D)
+          for n in model.parameter_names}
+    return float(model(scheme, **kw)[0])
+
+
+def test_dispersed_attenuation_is_inside_the_physical_range():
+    """At a high b and a narrow dispersion the stick's signal is of order 1e-6 and the truncated expansion rings below
+    zero, by less than ``sh_tolerance``. An attenuation is in [0, 1]: the value is returned clipped into it."""
+    scheme = _linear_scheme(STICK_B)
+    values = np.array([_stick_dispersed(scheme, a) for a in np.linspace(0.0, 0.5, 51)])
+    assert np.all(values >= 0.0) and np.all(values <= 1.0), values.min()
+    reported = _stick_dispersed(scheme, STICK_ANGLE)
+    assert 0.0 <= reported <= SD1WatsonDistributed([C1Stick()]).sh_tolerance
+
+
+class _OffsetStick(C1Stick):
+    """A stick whose harmonic kernel is wrong by a constant factor, so the expansion leaves [0, 1] by more than the
+    tolerance (the bound on the omitted orders alone does not see it)."""
+    factor = 1.0
+
+    def signal_lm(self, acquisition_scheme, l_max=8, **kwargs):
+        return self.factor * super().signal_lm(acquisition_scheme, l_max=l_max, **kwargs)
+
+    def signal_squared_integral(self, acquisition_scheme, **kwargs):
+        return self.factor ** 2 * super().signal_squared_integral(acquisition_scheme, **kwargs)
+
+
+def test_attenuation_beyond_the_tolerance_is_refused_not_clipped():
+    stick = _OffsetStick()
+    stick.factor = 3.0
+    model = SD1WatsonDistributed([stick])
+    kw = {n: ([0.0, 0.0] if n.endswith('mu') else STICK_ODI if n.endswith('odi') else D)
+          for n in model.parameter_names}
+    with pytest.raises(ValueError, match="unphysical attenuation"):
+        model(_linear_scheme(1e9), **kw)
+
+
+@pytest.mark.parametrize("given", [np.inf, -np.inf])
+def test_infinite_tolerance_is_refused_by_parameter_name(given):
+    with pytest.raises(ValueError, match="sh_tolerance"):
+        SD1WatsonDistributed([C4()], sh_tolerance=given)
