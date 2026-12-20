@@ -629,6 +629,27 @@ class C4CylinderGaussianPhaseApproximation(
             M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
             E_waveform = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
         independent = zero_b | on_waveform
+        row_family = getattr(acquisition_scheme, 'row_family', None)
+        if row_family is not None:
+            # a row built as a PGSE takes the closed form, which needs its scalar timing and gradient strength; a
+            # PGSE-family row without them (e.g. a designed stimulated-echo waveform) is refused, not rerouted
+            # (only PGSE-family rows: an OGSE row is its own waveform integral below and reads no scalar timing)
+            from ..core.acquisition_scheme import PGSE_FAMILIES
+            is_pgse = np.array([str(f).removesuffix('-split') in PGSE_FAMILIES for f in row_family], dtype=bool)
+            needs_closed_form = ~independent & is_pgse & (np.ones(n_m, dtype=bool) if osc_freq is None
+                                                          else np.asarray(osc_freq) == 0)
+            unfit = np.zeros(n_m, dtype=bool)
+            for quantity in (g, delta, Delta):
+                if quantity is None:
+                    unfit |= needs_closed_form
+                else:
+                    q = np.asarray(quantity, dtype=float)
+                    unfit |= needs_closed_form & ~(np.isfinite(q) & (q > 0))
+            if unfit.any():
+                fams = sorted({str(row_family[m]) for m in np.flatnonzero(unfit)})
+                raise ValueError(f"a {'/'.join(fams)} row needs gradient strength and timing (delta, Delta) for the "
+                                 f"closed form; {int(unfit.sum())} of {n_m} rows have none; a designed waveform must "
+                                 "be built as a waveform (AcquisitionScheme.from_waveform)")
         if independent.all():
             return np.where(zero_b, 1.0, E_waveform) if on_waveform.any() else np.ones(n_m)
 

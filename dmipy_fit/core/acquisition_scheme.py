@@ -580,7 +580,12 @@ WAVEFORM_FAMILIES = frozenset({"ogse", "fexi", "gre", "ste", "pte", "cpmg", "spl
 
 def _builds_a_waveform(family):
     """True when a sequence built as ``family`` plays a waveform, False when it is a scalar-timing PGSE; a family
-    that says neither is refused by name (the split-readout variants of a family are that family)."""
+    that says neither is refused by name (the split-readout variants of a family are that family); a sequence with
+    no family at all is refused as that, naming the missing family."""
+    if not isinstance(family, str):
+        raise ValueError(f"a sequence of this scheme has no family (family={family!r}): the analytical models cannot tell "
+                         f"whether its rows are a scalar-timing PGSE ({sorted(PGSE_FAMILIES)}) or a played waveform "
+                         f"({sorted(WAVEFORM_FAMILIES)}); build the scheme with one of the AcquisitionScheme constructors")
     base = family[:-len("-split")] if family.endswith("-split") else family
     if base in PGSE_FAMILIES:
         return False
@@ -661,6 +666,26 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
     def sequence(self):
         """The ``ScannerSequence`` when the scheme holds one, else its ``Protocol``."""
         return self.protocol[0] if len(self.protocol) == 1 else self.protocol
+
+    def return_pruned_acquisition_scheme(self, shell_indices, data=None):
+        """Pruning is defined for a scheme whose rows are all scalar-timing PGSE; a scheme with any row that plays a
+        waveform is refused by name.
+
+        The inherited pruning rebuilds a waveform-free scheme from the bvalues and the scalar timing, which drops the
+        played gradient and how each row was built: a pruned waveform row would be evaluated as the PGSE it merely
+        declares (a different signal), or fail for want of timing. A sequence cannot be cut to a subset of its rows
+        here (its gradient, gate and encoding are per-measurement fields of the acquisition object), so the
+        scheme is refused rather than rebuilt without them. Select the rows of the data and build the sub-scheme
+        from the sequence instead.
+        """
+        waveform_rows = np.flatnonzero(self.plays_waveform)
+        if waveform_rows.size:
+            families = sorted({str(self.row_family[m]) for m in waveform_rows})
+            raise ValueError(f"cannot prune this acquisition scheme: {waveform_rows.size} of its {self.number_of_measurements} "
+                             f"rows play a gradient waveform (sequence families {families}), and the pruned scheme "
+                             "would drop the waveform and evaluate them as the scalar-timing PGSE they declare; "
+                             "build the sub-scheme from the sequence rows you keep")
+        return super().return_pruned_acquisition_scheme(shell_indices, data)
 
     @property
     def waveform(self):

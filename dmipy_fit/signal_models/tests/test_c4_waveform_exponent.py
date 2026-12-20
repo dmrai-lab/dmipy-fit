@@ -596,3 +596,58 @@ def test_a_scheme_with_a_waveform_and_no_provenance_is_refused():
         setattr(bare, name, getattr(scheme, name))
     with pytest.raises(TypeError, match="plays_waveform"):
         C4()(bare, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+
+
+# ------------------------------------------------------------------------------------------------------------
+# provenance is not dropped: pruning, a PGSE-labelled designed waveform, a sequence with no family
+# ------------------------------------------------------------------------------------------------------------
+
+def _b0_and_long_ramp(**declared):
+    w = _lookalikes()['long-ramp trapezoid']
+    G = np.zeros((2, len(w), 3))
+    G[1, :, 0] = w
+    return AcquisitionScheme.from_waveform(G, LOOK_DT, [[1.0, 0.0, 0.0]] * 2, allow_unrefocused=True, **declared)
+
+
+def test_pruning_a_scheme_with_a_waveform_row_is_refused_by_name_not_rebuilt_as_the_pgse_it_declares():
+    """The pruned scheme used to be rebuilt without the played gradient and its provenance, so the long-ramp lookalike
+    took the closed form (0.991786 instead of 0.992789); without declared timing it failed on a NoneType."""
+    for declared in (dict(delta=0.01, Delta=0.03), {}):
+        scheme = _b0_and_long_ramp(**declared)
+        shell = int(scheme.shell_indices[1])
+        with pytest.raises(ValueError, match=r"cannot prune.*play a gradient waveform.*'waveform'"):
+            scheme.return_pruned_acquisition_scheme([shell], np.ones(2))
+    # a PGSE scheme prunes as before, and its kept rows keep their value
+    pgse = AcquisitionScheme.from_pgse([0.0, 1e9, 3e9], [[1.0, 0.0, 0.0]] * 3, delta=0.01, Delta=0.03)
+    pruned = pgse.return_pruned_acquisition_scheme([int(pgse.shell_indices[2])])
+    full = C4()(pgse, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(C4()(pruned, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER), full[2:], rtol=1e-6)
+
+
+def _designed_pgste():
+    from dmipy_replay.sequences import from_pgste_waveform
+    G = np.zeros((2, 60, 3))
+    G[1, 5:15, 2] = G[1, 45:55, 2] = 0.05
+    return AcquisitionScheme(from_pgste_waveform(G, 1e-3, store_idx=20, recall_idx=40))
+
+
+def test_a_pgste_row_without_gradient_strength_is_refused_by_name_not_a_type_error():
+    """replay's ``from_pgste_waveform`` labels an arbitrary designed waveform 'pgste' and gives no strength."""
+    scheme = _designed_pgste()
+    assert list(scheme.row_family) == ['pgste'] * 2 and scheme.gradient_strengths is None
+    with pytest.raises(ValueError, match=r"pgste row needs gradient strength and timing.*built as a waveform"):
+        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+
+
+def test_a_pgse_row_that_declares_timing_and_strength_is_not_refused():
+    out = C4()(_pgse_b0(), mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    assert out[0] == 1.0 and 0.0 < out[1] < 1.0
+
+
+def test_a_sequence_with_no_family_is_refused_naming_the_missing_family():
+    scheme = _refocused_x()
+    scheme.row_family = np.array([None], dtype=object)
+    with pytest.raises(ValueError, match=r"has no family \(family=None\)"):
+        scheme.plays_waveform
+    with pytest.raises(ValueError, match=r"has no family \(family=None\)"):
+        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
