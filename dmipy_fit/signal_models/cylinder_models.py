@@ -593,42 +593,53 @@ class C4CylinderGaussianPhaseApproximation(
 
         osc_freq = getattr(acquisition_scheme, 'oscillation_frequency', None)
 
+        n_m = acquisition_scheme.number_of_measurements
+        g = acquisition_scheme.gradient_strengths
+        delta = acquisition_scheme.delta
+        Delta = acquisition_scheme.Delta
+
         # ------------------------------------------------------------------
-        # Gamma_lm path: waveform rows with rotating gradient directions.
-        # Decided per row: a row whose gradient direction rotates across timesteps takes the exponent of its played
-        # waveform; a colinear row stays on the existing PGSE/OGSE paths (more accurate for a fixed direction), so a
-        # row's value does not depend on the other rows of the scheme.
+        # Each row is decided by what it IS, never by the other rows of the scheme:
+        #  * b = 0 (exactly): no diffusion weighting, the attenuation is exactly 1 -- whether or not the row carries
+        #    timing, and whatever the other rows are;
+        #  * a played waveform that rotates, or one with no supported scalar PGSE timing (a ``delta`` / ``Delta`` that
+        #    is absent, zero -- a protocol zero-fills them for a row that has none because another row is PGSE --
+        #    or not finite): the exponent of its played waveform (the Gamma_lm kernel, evaluated at the axis ``mu``);
+        #  * otherwise the existing PGSE / OGSE paths (more accurate for a fixed direction).
         # Guard R < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
         # ------------------------------------------------------------------
+        zero_b = np.asarray(bvals) == 0
         _G = getattr(acquisition_scheme, '_G', None)
-        rotating = None
+        on_waveform = np.zeros(n_m, dtype=bool)
         if _G is not None and R < 1e-3:
-            rotating = _waveform_rows_rotate(_G)
-            if not rotating.any():
-                rotating = None
-            else:
-                # a row with no gradient (b = 0) has no PGSE timing to read and an exponent of exactly 0: it goes
-                # with the exponent rows, as it did when the whole scheme did
-                rotating = rotating | ~np.any(np.asarray(_G) != 0, axis=(1, 2))
-        if rotating is not None:
+            has_timing = np.zeros(n_m, dtype=bool)
+            if delta is not None and Delta is not None:
+                d_, D_ = np.asarray(delta, dtype=float), np.asarray(Delta, dtype=float)
+                has_timing = np.isfinite(d_) & np.isfinite(D_) & (d_ > 0) & (D_ > 0)
+            ogse_row = np.zeros(n_m, dtype=bool)
+            if osc_freq is not None:
+                ogse_row = np.asarray(osc_freq) != 0     # an OGSE row is its own waveform integral below
+            on_waveform = ~zero_b & (_waveform_rows_rotate(_G) | (~has_timing & ~ogse_row))
+        if on_waveform.any():
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
             # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
             M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
-            E_rotating = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
-            if rotating.all():
-                return E_rotating
+            E_waveform = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
+        independent = zero_b | on_waveform
+        if independent.all():
+            return np.where(zero_b, 1.0, E_waveform) if on_waveform.any() else np.ones(n_m)
 
-        g = acquisition_scheme.gradient_strengths
-        delta = acquisition_scheme.delta
-        Delta = acquisition_scheme.Delta
+        # rows decided above get a stand-in timing and no gradient here: their value is overwritten below
+        g = np.where(independent, 0.0, g)
+        delta = np.where(independent, 1.0, delta)
+        Delta = np.where(independent, 1.0, Delta)
         mu_perpendicular_plane = np.eye(3) - np.outer(mu_cart, mu_cart)
         magnitude_perpendicular = np.linalg.norm(
             np.dot(mu_perpendicular_plane, n.T),
             axis=0
         )
         E_parallel = gaussian.stick(bvals, n, mu_cart, lambda_par)
-        n_m = acquisition_scheme.number_of_measurements
         E_perpendicular = np.ones(n_m, dtype=float)
 
         if osc_freq is None or np.all(osc_freq == 0):
@@ -645,6 +656,8 @@ class C4CylinderGaussianPhaseApproximation(
             # Mixed or pure OGSE path — dispatch per measurement
             # ----------------------------------------------------------------
             for m in range(n_m):
+                if independent[m]:
+                    continue
                 G_m = float(g[m])
                 G_perp_m = G_m * float(magnitude_perpendicular[m])
                 if G_perp_m == 0.0:
@@ -672,9 +685,9 @@ class C4CylinderGaussianPhaseApproximation(
                     E_perpendicular[m] = np.exp(-np.sum(mu_perpendicular_plane * Gam))   # tr[(I - mu mu^T) Gamma]
 
         E = E_parallel * E_perpendicular
-        if rotating is not None:
-            E = np.where(rotating, E_rotating, E)
-        return E
+        if on_waveform.any():
+            E = np.where(on_waveform, E_waveform, E)
+        return np.where(zero_b, 1.0, E)
 
     def signal_from_gamma_lm(self, acquisition_scheme, **kwargs):
         """Evaluate cylinder GPA signal via the fast-eigenmode Gamma_lm path.

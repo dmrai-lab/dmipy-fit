@@ -219,3 +219,133 @@ def test_a_row_does_not_depend_on_the_other_rows_of_the_scheme():
     kernel = C4().signal_lm(pte, diameter=DIAMETER, lambda_par=D)
     assert np.all(np.isfinite(together)) and 0.0 < together[1] < 1.0
     assert kernel.shape[0] == 1
+
+
+# ------------------------------------------------------------------------------------------------------------
+# a row is decided by what it is: timing-free waveform rows, and exact b = 0 rows
+# ------------------------------------------------------------------------------------------------------------
+
+def _refocused_x(n=1, amplitude=0.3):
+    """``n`` copies of one x-directed refocused waveform, 5 ms steps, with no scalar PGSE timing."""
+    G = np.zeros((n, 6, 3))
+    G[:, :, 0] = np.array([0.0, 1.0, 1.0, -1.0, -1.0, 0.0]) * amplitude
+    return AcquisitionScheme.from_waveform(G, 5e-3, np.tile([1.0, 0.0, 0.0], (n, 1)))
+
+
+def _zero_waveform(n):
+    return AcquisitionScheme.from_waveform(np.zeros((n, 6, 3)), 5e-3, np.tile([1.0, 0.0, 0.0], (n, 1)),
+                                           allow_unrefocused=True)
+
+
+def _pgse(b=5e9, n=1):
+    return AcquisitionScheme.from_pgse(np.full(n, b), np.tile([1.0, 0.0, 0.0], (n, 1)), delta=0.01, Delta=0.03)
+
+
+def _pte(b=1e9, n=1):
+    return AcquisitionScheme.from_btensor_pte(np.full(n, b), [0.0, 0.0, 1.0], 0.02)
+
+
+def _protocol(*schemes):
+    seqs, rows, offset = [], [], 0
+    for s in schemes:
+        for seq, r in zip(s.protocol, s.protocol.rows):
+            seqs.append(seq)
+            rows.append(np.asarray(r) + offset)
+        offset += s.number_of_measurements
+    return AcquisitionScheme(Protocol(seqs, rows=rows), require_b0=False)
+
+
+def _held_waveform_value(scheme, m, axis):
+    """The oracle of a played-waveform row: ``exp(-dense exponent)`` (apart from the model)."""
+    return np.exp(-_dense_exponent(scheme, m, np.asarray(axis, float)))
+
+
+def _timing_free_row_cases():
+    wf, pte, pgse = _refocused_x(), _pte(), _pgse()
+    return {
+        'alone': (wf, [0]),
+        'with a PTE row': (_protocol(wf, pte), [0]),
+        'with a PTE and a PGSE row (zero-filled timing)': (_protocol(wf, pte, pgse), [0]),
+        'with a PGSE row': (_protocol(wf, pgse), [0]),
+    }
+
+
+@pytest.mark.parametrize("case", list(_timing_free_row_cases()))
+def test_a_played_waveform_row_without_pgse_timing_takes_the_waveform_kernel(case):
+    """One x-directed refocused waveform (no scalar timing), fibre along z: the held-waveform exponent, whether the row
+    is alone, beside a rotating row, or beside a PGSE row whose presence zero-fills this row's timing and strength."""
+    scheme, rows = _timing_free_row_cases()[case]
+    got = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    expected = _held_waveform_value(_refocused_x(), 0, [0.0, 0.0, 1.0])
+    assert np.all(np.isfinite(got))
+    np.testing.assert_allclose(got[rows], expected, rtol=1e-10)
+    assert 0.8 < expected < 0.9           # a real attenuation, not the 1.0 of a zero gradient strength
+
+
+def test_zero_filled_timing_is_not_pgse_in_the_mixed_protocol_and_pgse_row_keeps_its_value():
+    both = _protocol(_refocused_x(), _pte(), _pgse())
+    kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    alone = C4()(_pgse(), **kw)[0]
+    mixed = C4()(both, **kw)
+    assert abs(mixed[2] - alone) <= 4 * np.finfo(float).eps * alone
+    assert 0.0 < mixed[0] < 1.0 and 0.0 < mixed[1] < 1.0
+
+
+def _exact_b0_cases():
+    return {
+        'one PGSE row': _pgse(0.0),
+        'two PGSE rows': _pgse(0.0, 2),
+        'one zero-gradient waveform row': _zero_waveform(1),
+        'three zero-gradient waveform rows': _zero_waveform(3),
+        'PTE builder, b=[0]': _pte(0.0),
+        'PTE builder, b=[0, 0]': _pte(0.0, 2),
+        'zero-gradient waveform row with PGSE': _protocol(_zero_waveform(1), _pgse()),
+        'zero-gradient waveform row with PTE': _protocol(_zero_waveform(1), _pte()),
+        'zero-gradient waveform row with PGSE and PTE': _protocol(_zero_waveform(1), _pgse(), _pte()),
+    }
+
+
+@pytest.mark.parametrize("case", list(_exact_b0_cases()))
+def test_exact_b0_rows_are_one_whatever_the_other_rows_and_their_timing(case):
+    scheme = _exact_b0_cases()[case]
+    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    zero = scheme.bvalues == 0
+    assert zero.any()
+    assert np.array_equal(got[zero], np.ones(zero.sum()))
+    assert np.all(np.isfinite(got))
+
+
+@pytest.mark.parametrize("case", list(_exact_b0_cases()))
+def test_exact_b0_rows_are_one_without_the_waveform_kernel(case):
+    """A diameter beyond the waveform kernel's guard (R >= 1 mm) leaves only the PGSE path: an exact b = 0 row is still
+    exactly 1, with no timing to read (it raised TypeError or gave NaN there)."""
+    scheme = _exact_b0_cases()[case]
+    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=3e-3)
+    zero = scheme.bvalues == 0
+    assert np.array_equal(got[zero], np.ones(zero.sum()))
+
+
+@pytest.mark.parametrize("case", list(_exact_b0_cases()))
+def test_the_multi_compartment_forward_matches_the_direct_call_on_the_same_rows(case):
+    """The NumPy multi-compartment forward reads the same rows the same way (a lone C4: its attenuation)."""
+    from dmipy_fit.core.modeling_framework import MultiCompartmentModel
+    scheme = _exact_b0_cases()[case]
+    model = MultiCompartmentModel([C4()])
+    kw = {n: ([0.4, 0.3] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
+          for n in model.parameter_names}
+    kw = {n: v for n, v in kw.items() if 'partial_volume' not in n}
+    got = np.atleast_1d(model.simulate_signal(scheme, kw))     # one row: a scalar
+    assert got.shape == (scheme.number_of_measurements,)
+    zero = scheme.bvalues == 0
+    assert np.all(np.isfinite(got))
+    assert np.array_equal(got[zero], np.ones(zero.sum()))
+
+
+def test_the_multi_compartment_forward_takes_the_waveform_kernel_for_a_timing_free_row():
+    from dmipy_fit.core.modeling_framework import MultiCompartmentModel
+    scheme = _protocol(_refocused_x(), _pte(), _pgse())
+    model = MultiCompartmentModel([C4()])
+    kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
+          for n in model.parameter_names}
+    got = np.atleast_1d(model.simulate_signal(scheme, kw))
+    np.testing.assert_allclose(got[0], _held_waveform_value(_refocused_x(), 0, [0.0, 0.0, 1.0]), rtol=1e-10)
