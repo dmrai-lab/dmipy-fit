@@ -352,7 +352,7 @@ def test_the_multi_compartment_forward_takes_the_waveform_kernel_for_a_timing_fr
 
 
 # ------------------------------------------------------------------------------------------------------------
-# a row that plays a waveform takes the PGSE closed form only if its waveform IS the PGSE it declares
+# a row is routed by how it was BUILT: PGSE parameters -> the closed form; a played waveform -> the kernel
 # ------------------------------------------------------------------------------------------------------------
 
 REVIEW_WAVEFORM = np.array([0.0, .3, .3, -.3, -.3, -.3, -.3, .3, .3, 0.0])      # T/m, refocused, x, 5 ms steps
@@ -398,15 +398,15 @@ def test_a_waveform_that_contradicts_its_declared_timing_takes_the_waveform_kern
 
 
 @pytest.mark.parametrize("mu", [[0.0, 0.0], [0.4, 0.3], [1.2, -0.8]])
-def test_a_waveform_that_is_its_declared_pgse_takes_the_closed_form_exactly(mu):
-    """Two opposite 10 ms lobes 30 ms apart, declared as such, on a 1 ms grid: the closed form, to the bit (the
-    waveform kernel would differ by the held-bin integral, ~1e-3 here)."""
+def test_a_played_waveform_that_is_its_declared_pgse_takes_the_kernel(mu):
+    """Two opposite 10 ms lobes 30 ms apart on a 1 ms grid, built as a played waveform and declaring those timings: it
+    is a waveform row, so the held-waveform kernel, not the closed form (the two differ by the held-bin integral)."""
     w, delta, Delta = _pgse_lobes()
     scheme = _declared(w, 1e-3, delta, Delta)
     got = C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
-    assert np.array_equal(got, _closed_form(scheme, mu))
     kernel = _held_waveform_value(scheme, 0, axis_of(*mu))
-    assert abs(kernel - got[0]) > 1e-6 * got[0]           # the two forms are told apart by this row
+    np.testing.assert_allclose(got, kernel, rtol=1e-10)
+    assert abs(_closed_form(scheme, mu)[0] - got[0]) > 1e-6 * got[0]      # the two forms are told apart by this row
 
 
 def test_a_built_pgse_scheme_still_takes_the_closed_form():
@@ -427,14 +427,6 @@ def test_a_waveform_whose_timing_is_declared_10_percent_off_takes_the_waveform_k
     np.testing.assert_allclose(got, _held_waveform_value(scheme, 0, axis_of(0.4, 0.3)), rtol=1e-10)
 
 
-def test_a_single_lobe_waveform_is_not_a_pgse_whatever_it_declares():
-    """No opposite lobe: the declared delta and Delta cannot describe it."""
-    from dmipy_fit.signal_models.cylinder_models import _waveform_is_pgse
-    G = np.zeros((1, 40, 3))
-    G[0, :10, 0] = 0.05
-    assert not _waveform_is_pgse(G, 1e-3, [0.05], [0.01], [0.03])[0]
-
-
 def test_a_contradicting_row_and_a_pgse_row_are_each_their_own_value():
     """The review's waveform beside a true PGSE row: neither row is routed by the other."""
     w, delta, Delta = _pgse_lobes()
@@ -443,3 +435,164 @@ def test_a_contradicting_row_and_a_pgse_row_are_each_their_own_value():
     got = C4()(both, **kw)
     np.testing.assert_allclose(got[0], 0.688523760, rtol=1e-6)
     assert got[1] == C4()(_pgse(), **kw)[0]
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the lookalikes: a waveform that resembles a PGSE to a few per cent is still a waveform row
+# ------------------------------------------------------------------------------------------------------------
+
+LOOK_DT = 1e-4
+LOOK_G = 0.05
+
+
+def _lobes(n=402, first=(0, 100, LOOK_G), second=(300, 400, -LOOK_G), extra=()):
+    """A gradient of ``n`` 0.1 ms steps from (start, stop, height) boxes."""
+    w = np.zeros(n)
+    for start, stop, height in (first, second) + tuple(extra):
+        w[start:stop] += height
+    return w
+
+
+def _trapezoid(start, ramp, flat, height):
+    return np.concatenate([np.linspace(0, height, ramp + 1)[1:], np.full(flat, height),
+                           np.linspace(height, 0, ramp + 1)[:-1]]), start
+
+
+def _lookalikes():
+    """The four the review used (declared delta = 10 ms, Delta = 30 ms, g = 0.05 T/m on a 0.1 ms grid)."""
+    ramp, flat = 40, 20
+    trap, _ = _trapezoid(0, ramp, flat, LOOK_G * 100 / (flat + ramp))      # same area as the 10 ms box
+    long_ramp = np.zeros(402)
+    long_ramp[:len(trap)] = trap
+    long_ramp[300:300 + len(trap)] = -trap
+    return {
+        'long-ramp trapezoid': long_ramp,
+        'satellite lobes': _lobes(extra=((140, 150, 0.01), (150, 160, -0.01), (240, 250, 0.01), (250, 260, -0.01))),
+        'asymmetric lobes': _lobes(first=(0, 60, LOOK_G * 100 / 60), second=(300, 400, -LOOK_G)),
+        'unequal heights': _lobes(first=(0, 100, LOOK_G), second=(300, 400, -0.9 * LOOK_G)),
+    }
+
+
+@pytest.mark.parametrize("case", list(_lookalikes()))
+def test_a_lookalike_of_a_pgse_takes_the_waveform_kernel(case):
+    """Each is built as a played waveform declaring the PGSE it resembles: the dense held-waveform value, to 1e-6."""
+    w = _lookalikes()[case]
+    G = np.zeros((1, len(w), 3))
+    G[0, :, 0] = w
+    scheme = AcquisitionScheme.from_waveform(G, LOOK_DT, [[1.0, 0.0, 0.0]], delta=0.01, Delta=0.03,
+                                             allow_unrefocused=True)
+    got = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(got, _held_waveform_value(scheme, 0, [0.0, 0.0, 1.0]), rtol=1e-6)
+
+
+def test_at_least_one_lookalike_is_told_apart_from_its_closed_form():
+    """The lookalike inputs are not vacuous: the closed form of the declared PGSE is measurably off for the long ramp."""
+    w = _lookalikes()['long-ramp trapezoid']
+    G = np.zeros((1, len(w), 3))
+    G[0, :, 0] = w
+    scheme = AcquisitionScheme.from_waveform(G, LOOK_DT, [[1.0, 0.0, 0.0]], delta=0.01, Delta=0.03)
+    kernel = _held_waveform_value(scheme, 0, [0.0, 0.0, 1.0])
+    assert abs(_closed_form(scheme, [0.0, 0.0])[0] / kernel - 1.0) > 1e-3
+
+
+# ------------------------------------------------------------------------------------------------------------
+# a PGSE row stays the closed form whatever grid the rest of the protocol is on
+# ------------------------------------------------------------------------------------------------------------
+
+def _coarse_and_fine():
+    X = [[1.0, 0.0, 0.0]] * 2
+    coarse = AcquisitionScheme.from_pgse([0.0, 2e9], X, delta=0.01, Delta=0.03, n_t=8)
+    fine = AcquisitionScheme.from_pgse([0.0, 2e9], X, delta=0.02, Delta=0.1, TE=0.2, n_t=250)
+    return coarse, fine
+
+
+def test_an_eight_sample_pgse_row_beside_a_fine_grid_sequence_is_bit_identical_to_alone():
+    """The 8-sample square PGSE row alone and combined with a 200 ms, 0.8 ms-step PGSE sequence: the same bits (the
+    shared grid is the fine one; the row is a PGSE row, so the closed form, not a shape test of the resampled samples)."""
+    coarse, fine = _coarse_and_fine()
+    both = AcquisitionScheme.concatenate([coarse, fine])
+    assert both._dt < coarse._dt / 5
+    kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    alone = C4()(coarse, **kw)
+    assert np.array_equal(C4()(both, **kw)[:2], alone)
+    assert np.array_equal(alone, np.where(coarse.bvalues == 0, 1.0, _closed_form(coarse, [0.4, 0.3])))
+
+
+# ------------------------------------------------------------------------------------------------------------
+# provenance: where it lives, and that it survives
+# ------------------------------------------------------------------------------------------------------------
+
+def _wf_b0(wave=None, dt=5e-3, **declared):
+    """A b = 0 row and a played refocused waveform row (the rows ``concatenate`` needs per echo time)."""
+    wave = np.array([0.0, 1.0, 1.0, -1.0, -1.0, 0.0]) * 0.3 if wave is None else wave
+    G = np.zeros((2, len(wave), 3))
+    G[1, :, 0] = wave
+    return AcquisitionScheme.from_waveform(G, dt, [[1.0, 0.0, 0.0]] * 2, **declared)
+
+
+def _pgse_b0():
+    return AcquisitionScheme.from_pgse([0.0, 5e9], [[1.0, 0.0, 0.0]] * 2, delta=0.01, Delta=0.03)
+
+
+def test_provenance_is_the_built_family_per_row_and_survives_concatenation_and_addition():
+    wf, pgse = _wf_b0(), _pgse_b0()
+    for combined in (AcquisitionScheme.concatenate([wf, pgse]), wf + pgse):
+        assert list(combined.row_family) == ['waveform'] * 2 + ['pgse'] * 2
+        assert list(combined.plays_waveform) == [True, True, False, False]
+    kept = _wf_b0()
+    kept += pgse
+    assert list(kept.plays_waveform) == [True, True, False, False]
+    assert list(AcquisitionScheme.concatenate([pgse, wf, pgse]).plays_waveform) == [False] * 2 + [True] * 2 + [False] * 2
+    # a protocol built from the sequences as acquired (rows interleaved) keeps each row's own family
+    interleaved = AcquisitionScheme(Protocol([wf.protocol[0], pgse.protocol[0]],
+                                             rows=[np.array([0, 2]), np.array([1, 3])]), require_b0=False)
+    assert list(interleaved.plays_waveform) == [True, False, True, False]
+
+
+def test_provenance_survives_a_pickle_round_trip():
+    import pickle
+    scheme = pickle.loads(pickle.dumps(AcquisitionScheme.concatenate([_wf_b0(), _pgse_b0()])))
+    assert list(scheme.plays_waveform) == [True, True, False, False]
+
+
+def test_provenance_routes_the_rows_of_a_concatenated_scheme_and_of_the_composite_model():
+    """A waveform row that declares the PGSE it resembles, beside a PGSE row: through the direct call and through the
+    multi-compartment forward each keeps its own form."""
+    from dmipy_fit.core.modeling_framework import MultiCompartmentModel
+    w, delta, Delta = _pgse_lobes()
+    wf = _wf_b0(w, 1e-3, delta=delta, Delta=Delta)
+    both = AcquisitionScheme.concatenate([wf, _pgse_b0()])
+    expected_wf = _held_waveform_value(wf, 1, [0.0, 0.0, 1.0])
+    pgse = _pgse_b0()
+    expected_pgse = C4()(pgse, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)[1]
+    assert abs(expected_wf - _closed_form(wf, [0.0, 0.0])[1]) > 1e-6          # the forms differ on this row
+    direct = C4()(both, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(direct[1], expected_wf, rtol=1e-10)
+    assert direct[3] == expected_pgse
+    model = MultiCompartmentModel([C4()])
+    kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
+          for n in model.parameter_names if 'partial_volume' not in n}
+    composite = np.atleast_1d(model.simulate_signal(both, kw))
+    np.testing.assert_allclose(composite[1], expected_wf, rtol=1e-10)
+    assert composite[3] == expected_pgse
+
+
+def test_a_family_that_is_neither_pgse_nor_a_waveform_is_refused_by_name():
+    scheme = _refocused_x()
+    scheme.row_family = np.array(['mystery'], dtype=object)
+    with pytest.raises(ValueError, match="mystery"):
+        scheme.plays_waveform
+    with pytest.raises(ValueError, match="mystery"):
+        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+
+
+def test_a_scheme_with_a_waveform_and_no_provenance_is_refused():
+    class Bare:
+        pass
+    scheme = _refocused_x()
+    bare = Bare()
+    for name in ('bvalues', 'gradient_directions', 'number_of_measurements', 'gradient_strengths', 'delta', 'Delta',
+                 'oscillation_frequency', '_G', '_dt'):
+        setattr(bare, name, getattr(scheme, name))
+    with pytest.raises(TypeError, match="plays_waveform"):
+        C4()(bare, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
