@@ -349,3 +349,97 @@ def test_the_multi_compartment_forward_takes_the_waveform_kernel_for_a_timing_fr
           for n in model.parameter_names}
     got = np.atleast_1d(model.simulate_signal(scheme, kw))
     np.testing.assert_allclose(got[0], _held_waveform_value(_refocused_x(), 0, [0.0, 0.0, 1.0]), rtol=1e-10)
+
+
+# ------------------------------------------------------------------------------------------------------------
+# a row that plays a waveform takes the PGSE closed form only if its waveform IS the PGSE it declares
+# ------------------------------------------------------------------------------------------------------------
+
+REVIEW_WAVEFORM = np.array([0.0, .3, .3, -.3, -.3, -.3, -.3, .3, .3, 0.0])      # T/m, refocused, x, 5 ms steps
+
+
+def _declared(waveform, dt, delta, Delta):
+    G = np.zeros((1, len(waveform), 3))
+    G[0, :, 0] = waveform
+    return AcquisitionScheme.from_waveform(G, dt, [[1.0, 0.0, 0.0]], delta=delta, Delta=Delta)
+
+
+def _pgse_lobes(g=0.05, dt=1e-3, n_lobe=10, n_gap=20):
+    """A PGSE as ``from_waveform`` takes it: two opposite lobes of ``n_lobe`` steps, their starts ``n_lobe + n_gap``
+    steps apart, and the one trailing zero step (the echo is at the last step's start)."""
+    w = np.zeros(2 * n_lobe + n_gap + 1)
+    w[:n_lobe], w[n_lobe + n_gap:2 * n_lobe + n_gap] = g, -g
+    return w, n_lobe * dt, (n_lobe + n_gap) * dt
+
+
+def _closed_form(scheme, mu, diameter=DIAMETER):
+    """The PGSE closed form of the declared row (the cylinder's Gaussian-phase equation and the stick's axial term)."""
+    from dmipy_analytic import gaussian
+    from dmipy_analytic.restricted import cylinder
+    mu_cart = axis_of(*mu)
+    n = scheme.gradient_directions
+    g_perp = scheme.gradient_strengths * np.linalg.norm(np.dot(np.eye(3) - np.outer(mu_cart, mu_cart), n.T), axis=0)
+    return gaussian.stick(scheme.bvalues, n, mu_cart, D) * cylinder.gaussian_phase(
+        g_perp, scheme.delta, scheme.Delta, diameter, D, gamma=GAMMA)
+
+
+def test_a_waveform_that_contradicts_its_declared_timing_takes_the_waveform_kernel():
+    """The review's refocused waveform declared with delta = 1 us, Delta = 2 us: the declared timing is not what it
+    plays (the closed form gave 1.02e-7); the played waveform's signal is 0.688523760."""
+    scheme = _declared(REVIEW_WAVEFORM, 5e-3, 1e-6, 2e-6)
+    direct = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(direct, 0.688523760, rtol=1e-6)
+    np.testing.assert_allclose(direct, _held_waveform_value(scheme, 0, [0.0, 0.0, 1.0]), rtol=1e-10)
+    from dmipy_fit.core.modeling_framework import MultiCompartmentModel
+    model = MultiCompartmentModel([C4()])
+    kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
+          for n in model.parameter_names if 'partial_volume' not in n}
+    np.testing.assert_allclose(np.atleast_1d(model.simulate_signal(scheme, kw)), 0.688523760, rtol=1e-6)
+
+
+@pytest.mark.parametrize("mu", [[0.0, 0.0], [0.4, 0.3], [1.2, -0.8]])
+def test_a_waveform_that_is_its_declared_pgse_takes_the_closed_form_exactly(mu):
+    """Two opposite 10 ms lobes 30 ms apart, declared as such, on a 1 ms grid: the closed form, to the bit (the
+    waveform kernel would differ by the held-bin integral, ~1e-3 here)."""
+    w, delta, Delta = _pgse_lobes()
+    scheme = _declared(w, 1e-3, delta, Delta)
+    got = C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
+    assert np.array_equal(got, _closed_form(scheme, mu))
+    kernel = _held_waveform_value(scheme, 0, axis_of(*mu))
+    assert abs(kernel - got[0]) > 1e-6 * got[0]           # the two forms are told apart by this row
+
+
+def test_a_built_pgse_scheme_still_takes_the_closed_form():
+    """``from_pgse`` on its time grid (the lobes realised to a step: 9.97 ms for 10 ms): the closed form, to the bit."""
+    scheme = AcquisitionScheme.from_pgse([0.0, 1e9, 3e9, 5e9], np.tile([1.0, 0.0, 0.0], (4, 1)), delta=0.01, Delta=0.03)
+    mu = [0.4, 0.3]
+    got = C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
+    expected = np.where(scheme.bvalues == 0, 1.0, _closed_form(scheme, mu))
+    assert np.array_equal(got, expected)
+
+
+@pytest.mark.parametrize("what,delta_factor,Delta_factor", [("delta 10% long", 1.1, 1.0), ("delta 10% short", 0.9, 1.0),
+                                                            ("Delta 10% long", 1.0, 1.1), ("Delta 10% short", 1.0, 0.9)])
+def test_a_waveform_whose_timing_is_declared_10_percent_off_takes_the_waveform_kernel(what, delta_factor, Delta_factor):
+    w, delta, Delta = _pgse_lobes()
+    scheme = _declared(w, 1e-3, delta * delta_factor, Delta * Delta_factor)
+    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(got, _held_waveform_value(scheme, 0, axis_of(0.4, 0.3)), rtol=1e-10)
+
+
+def test_a_single_lobe_waveform_is_not_a_pgse_whatever_it_declares():
+    """No opposite lobe: the declared delta and Delta cannot describe it."""
+    from dmipy_fit.signal_models.cylinder_models import _waveform_is_pgse
+    G = np.zeros((1, 40, 3))
+    G[0, :10, 0] = 0.05
+    assert not _waveform_is_pgse(G, 1e-3, [0.05], [0.01], [0.03])[0]
+
+
+def test_a_contradicting_row_and_a_pgse_row_are_each_their_own_value():
+    """The review's waveform beside a true PGSE row: neither row is routed by the other."""
+    w, delta, Delta = _pgse_lobes()
+    both = _protocol(_declared(REVIEW_WAVEFORM, 5e-3, 1e-6, 2e-6), _pgse())
+    kw = dict(mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    got = C4()(both, **kw)
+    np.testing.assert_allclose(got[0], 0.688523760, rtol=1e-6)
+    assert got[1] == C4()(_pgse(), **kw)[0]

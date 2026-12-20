@@ -605,6 +605,8 @@ class C4CylinderGaussianPhaseApproximation(
         #  * a played waveform that rotates, or one with no supported scalar PGSE timing (a ``delta`` / ``Delta`` that
         #    is absent, zero -- a protocol zero-fills them for a row that has none because another row is PGSE --
         #    or not finite): the exponent of its played waveform (the Gamma_lm kernel, evaluated at the axis ``mu``);
+        #  * a played waveform whose declared (delta, Delta, gradient strength) it does not match (see
+        #    ``_waveform_is_pgse``): the waveform is the truth, so the exponent of its played waveform again;
         #  * otherwise the existing PGSE / OGSE paths (more accurate for a fixed direction).
         # Guard R < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
         # ------------------------------------------------------------------
@@ -620,6 +622,14 @@ class C4CylinderGaussianPhaseApproximation(
             if osc_freq is not None:
                 ogse_row = np.asarray(osc_freq) != 0     # an OGSE row is its own waveform integral below
             on_waveform = ~zero_b & (_waveform_rows_rotate(_G) | (~has_timing & ~ogse_row))
+            # a row that plays a waveform takes the PGSE closed form only if that waveform IS the PGSE its declared
+            # delta, Delta and gradient strength describe; otherwise the waveform is the truth
+            check = has_timing & ~ogse_row & ~on_waveform & ~zero_b
+            if check.any():
+                rows = np.flatnonzero(check)
+                is_pgse = _waveform_is_pgse(_G[rows], acquisition_scheme._dt, np.asarray(g, dtype=float)[rows],
+                                            d_[rows], D_[rows])
+                on_waveform[rows[~is_pgse]] = True
         if on_waveform.any():
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
@@ -831,6 +841,58 @@ def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gam
         A = G[1:].T @ F[:-1]
         total += B_k[k] * (diag * GtG + cross * (A + A.T))
     return 0.5 * gamma ** 2 * total
+
+
+# Relative tolerance with which a played waveform must match its declared PGSE timing to take the closed form. It
+# is far above the float32 the waveform is stored in (1e-7) and a few times the gap between a timing and the lobes of
+# a waveform built from it on a time grid (allowed separately, one bin per edge); it is far below the difference
+# between a different waveform shape or timing, which moves the exponent by order one.
+PGSE_WAVEFORM_RTOL = 0.02
+
+
+def _waveform_is_pgse(G, dt, gradient_strength, delta, Delta, rtol=PGSE_WAVEFORM_RTOL):
+    """Per row: True where the played waveform is the PGSE its declared ``delta``, ``Delta`` and gradient strength
+    describe -- two opposite lobes of width ``delta`` and amplitude ``g``, their centres ``Delta`` apart.
+
+    Four quantities of the waveform, along the direction of its largest sample, are compared with the PGSE
+    formula's, each to the relative tolerance ``rtol`` plus the allowance of one time-grid step ``dt`` per edge for a
+    time (and ``2 dt / delta + dt / (Delta - delta / 3)`` on ``b``, which those edges move):
+    the peak amplitude against ``g``; the width of each lobe (its area over the peak) against ``delta``; the distance
+    between the centroids of the positive and the negative part against ``Delta``; and the waveform's own b-value
+    ``gamma^2 int F^2 dt`` (``F`` the running integral) against ``gamma^2 g^2 delta^2 (Delta - delta / 3)``.
+    A waveform with no positive or no negative part is not two opposite lobes.
+
+    Parameters
+    ----------
+    G : ndarray, shape (n, n_t, 3)  the rows' effective gradient, held per step ``dt`` (T/m)
+    gradient_strength, delta, Delta : ndarray, shape (n,)  the rows' declared values (T/m, s, s)
+    """
+    G = np.asarray(G, dtype=np.float64)
+    n, n_t = G.shape[:2]
+    peak_at = np.argmax(np.linalg.norm(G, axis=-1), axis=1)
+    ref = G[np.arange(n), peak_at]
+    norm = np.linalg.norm(ref, axis=-1)
+    s = np.einsum('mtj,mj->mt', G, ref / np.where(norm > 0, norm, 1.0)[:, None])   # signed, peak positive
+    positive, negative = np.clip(s, 0.0, None), np.clip(-s, 0.0, None)
+    t = (np.arange(n_t) + 0.5) * dt
+    area_p, area_n = positive.sum(axis=1) * dt, negative.sum(axis=1) * dt
+    two_lobes = (norm > 0) & (area_p > 0) & (area_n > 0)
+    safe_p, safe_n = np.where(two_lobes, area_p, 1.0), np.where(two_lobes, area_n, 1.0)
+    separation = np.abs((negative * t).sum(axis=1) * dt / safe_n - (positive * t).sum(axis=1) * dt / safe_p)
+    F = np.concatenate([np.zeros((n, 1)), np.cumsum(s, axis=1) * dt], axis=1)        # linear within a step
+    b_waveform = GAMMA ** 2 * dt * np.sum(F[:, :-1] ** 2 + F[:, :-1] * F[:, 1:] + F[:, 1:] ** 2, axis=1) / 3.0
+    g = np.asarray(gradient_strength, dtype=np.float64)
+    d, D_ = np.asarray(delta, dtype=np.float64), np.asarray(Delta, dtype=np.float64)
+    b_pgse = GAMMA ** 2 * g ** 2 * d ** 2 * (D_ - d / 3.0)
+    b_tol = rtol + 2.0 * dt / d + dt / np.maximum(D_ - d / 3.0, dt)
+    with np.errstate(all='ignore'):
+        ok = (two_lobes
+              & (np.abs(norm - g) <= rtol * g)
+              & (np.abs(area_p / norm - d) <= rtol * d + dt)
+              & (np.abs(area_n / norm - d) <= rtol * d + dt)
+              & (np.abs(separation - D_) <= rtol * D_ + dt)
+              & (np.abs(b_waveform - b_pgse) <= b_tol * b_pgse))
+    return ok
 
 
 def _waveform_directions_rotate(G):
