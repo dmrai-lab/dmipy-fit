@@ -224,8 +224,10 @@ def unmasked(monkeypatch):
 
 # the forwards whose unmasked form turns a NaN b = 0 timing into a non-finite output (the others' q = 0 limit
 # already held, e.g. through the analytic form's own guard, and they are covered by the test above)
-PLANTED = [("G3.__call__", "waveform"), ("C4.__call__", "legacy"), ("C4.__call__(use_jax)", "waveform"),
-           ("X1NEXI.__call__", "legacy"), ("mcm.G3", "legacy"), ("mcm.C4", "waveform"),
+# (the NumPy C4 forward is not listed: it takes its exact b = 0 rows as 1 before it reads any timing, so the masking has
+# nothing left to do there; ``test_c4_waveform_exponent`` holds that, with b = 0 rows whose timing is absent)
+PLANTED = [("G3.__call__", "waveform"), ("C4.__call__(use_jax)", "waveform"),
+           ("X1NEXI.__call__", "legacy"), ("mcm.G3", "legacy"),
            ("karger.ball_ball", "waveform"), ("karger.stick_zeppelin", "legacy"), ("karger.sphere_ball", "waveform"),
            ("jax.G3", "waveform"), ("jax.C4", "legacy"), ("jax.S4(pgse)", "legacy"),
            ("jax.karger.ball_ball", "legacy"), ("jax.karger.stick_zeppelin", "waveform"),
