@@ -570,6 +570,32 @@ def _rows_of(x, rows, n_m):
     return x[rows] if x.shape[0] == n_m else x
 
 
+# How a row was BUILT, read off the family its sequence was built as (the sequence is the object that is kept whole
+# when protocols are combined, so the provenance rides with it). A PGSE row is described by its scalar timing
+# (delta, Delta, strength): its builder (``pgse``, ``pgste``) states that, and the closed forms of the models are
+# written for it. Every other family plays a gradient waveform: the waveform is what the row is.
+PGSE_FAMILIES = frozenset({"pgse", "pgste"})
+WAVEFORM_FAMILIES = frozenset({"ogse", "fexi", "gre", "ste", "pte", "cpmg", "splice", "btensor", "waveform", "pulseq"})
+
+
+def _builds_a_waveform(family):
+    """True when a sequence built as ``family`` plays a waveform, False when it is a scalar-timing PGSE; a family
+    that says neither is refused by name (the split-readout variants of a family are that family); a sequence with
+    no family at all is refused as that, naming the missing family."""
+    if not isinstance(family, str):
+        raise ValueError(f"a sequence of this scheme has no family (family={family!r}): the analytical models cannot tell "
+                         f"whether its rows are a scalar-timing PGSE ({sorted(PGSE_FAMILIES)}) or a played waveform "
+                         f"({sorted(WAVEFORM_FAMILIES)}); build the scheme with one of the AcquisitionScheme constructors")
+    base = family[:-len("-split")] if family.endswith("-split") else family
+    if base in PGSE_FAMILIES:
+        return False
+    if base in WAVEFORM_FAMILIES:
+        return True
+    raise ValueError(f"the sequence family {family!r} is not one the analytical models can tell as a scalar-timing "
+                     f"PGSE ({sorted(PGSE_FAMILIES)}) or as a played waveform ({sorted(WAVEFORM_FAMILIES)}); "
+                     "build the scheme with one of the AcquisitionScheme constructors")
+
+
 class AcquisitionScheme(PGSEAcquisitionScheme):
     """The analytical acquisition scheme over dmipy-sim's acquisition object.
 
@@ -604,6 +630,11 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
                                 "build the sequence with a dmipy-sim builder or sequences.from_waveform")
         self.protocol = P
         n_m = P.n_meas
+        # the provenance of each row, in acquisition order: the family its sequence was built as. Rebuilt from the
+        # sequences whenever a scheme is (concatenation, ``+``), so it cannot drift from the rows it describes.
+        self.row_family = np.empty(n_m, dtype=object)
+        for seq, rows in zip(P, P.rows):
+            self.row_family[rows] = seq.family
         bvalues = _gather(P, lambda s: _enc(s, "bvalues"))
         dirs = _gather(P, lambda s: _enc(s, "gradient_directions"))
         qvalues = _gather(P, lambda s: _enc(s, "qvalues"), fill=0.0)
@@ -635,6 +666,26 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
     def sequence(self):
         """The ``ScannerSequence`` when the scheme holds one, else its ``Protocol``."""
         return self.protocol[0] if len(self.protocol) == 1 else self.protocol
+
+    def return_pruned_acquisition_scheme(self, shell_indices, data=None):
+        """Pruning is defined for a scheme whose rows are all scalar-timing PGSE; a scheme with any row that plays a
+        waveform is refused by name.
+
+        The inherited pruning rebuilds a waveform-free scheme from the bvalues and the scalar timing, which drops the
+        played gradient and how each row was built: a pruned waveform row would be evaluated as the PGSE it merely
+        declares (a different signal), or fail for want of timing. A sequence cannot be cut to a subset of its rows
+        here (its gradient, gate and encoding are per-measurement fields of the acquisition object), so the
+        scheme is refused rather than rebuilt without them. Select the rows of the data and build the sub-scheme
+        from the sequence instead.
+        """
+        waveform_rows = np.flatnonzero(self.plays_waveform)
+        if waveform_rows.size:
+            families = sorted({str(self.row_family[m]) for m in waveform_rows})
+            raise ValueError(f"cannot prune this acquisition scheme: {waveform_rows.size} of its {self.number_of_measurements} "
+                             f"rows play a gradient waveform (sequence families {families}), and the pruned scheme "
+                             "would drop the waveform and evaluate them as the scalar-timing PGSE they declare; "
+                             "build the sub-scheme from the sequence rows you keep")
+        return super().return_pruned_acquisition_scheme(shell_indices, data)
 
     @property
     def waveform(self):
@@ -712,6 +763,14 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
     @property
     def _dt(self):
         return self._grid[1]
+
+    @property
+    def plays_waveform(self):
+        """Boolean array (n_m,): True where the row was built from a played gradient waveform (``from_waveform``, a
+        refocused or b-tensor waveform, OGSE, FEXI, ...), False where it was built from PGSE parameters
+        (``from_pgse``, ``from_pgste``) and the scalar timing is its description. Decided by how the row was built,
+        never by its samples. A family that is neither is refused by name."""
+        return np.array([_builds_a_waveform(f) for f in self.row_family], dtype=bool)
 
     def waveform_of(self, m):
         """``(G_eff, dt)`` of measurement ``m``: its sequence's effective gradient row and step."""

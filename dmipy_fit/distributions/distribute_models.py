@@ -490,6 +490,40 @@ class DistributedModel:
             takes_l_max = False
         return takes_l_max and hasattr(model, 'signal_squared_integral')
 
+    # the rounding of the coefficients: ``S`` is a sum of ``n_coef`` products of float64 coefficients, each built by a
+    # quadrature (a few ulp, and a Watson coefficient a recurrence's worth more); ``16 n_coef eps sum|E_lm w_lm|`` is
+    # that sum's worst-case rounding at 16 ulp per term, many orders below any truncation bound the tolerance admits
+    _COEFFICIENT_ULP = 16.0
+
+    def _checked_attenuation(self, S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L):
+        """The dispersed attenuation ``S`` of each row, or a refusal.
+
+        A row's value may leave [0, 1] only by what its own truncation bound (the order ``L`` it was expanded at) and
+        the rounding of its coefficients explain; it is then the expansion's ringing and is clipped into [0, 1]. A
+        weak signal can be zeroed that way (at high b and a narrow dispersion the true value is of the order of the
+        bound). Beyond that the coefficients are wrong or the input is not a tissue (a kernel gain, a negative
+        diffusivity), and clipping would hide it: refused. An exact b = 0 row has attenuation exactly 1 whatever the
+        distribution, so its normalisation is checked within the rounding and the value is never clipped.
+        """
+        eps = np.finfo(np.float64).eps
+        rounding = self._COEFFICIENT_ULP * E_lm.shape[1] * eps * (np.abs(E_lm) @ np.abs(w_lm))
+        zero_b = np.asarray(acquisition_scheme.bvalues) == 0
+        slack = bound_row + rounding
+        finite = np.isfinite(S)
+        with np.errstate(invalid='ignore'):
+            ok = finite & np.where(zero_b, np.abs(S - 1.0) <= rounding, (S >= -slack) & (S <= 1.0 + slack))
+        if not np.all(ok):
+            bad = int(np.flatnonzero(~ok)[0])
+            raise ValueError(
+                "{}: l_max={} gives an unphysical attenuation (range {:.6g} to {:.6g}) for '{}' at kappa={:.4g}: row {}"
+                " ({}) is {:.9g}, outside what its truncation bound {:.3g} and coefficient rounding {:.3g} explain; "
+                "a kernel or an input (a negative diffusivity) is at fault, or use a lower l_max or leave it "
+                "unset.".format(
+                    type(self).__name__, L, float(np.nanmin(S)), float(np.nanmax(S)), model_name, kappa, bad,
+                    "b = 0, normalisation" if zero_b[bad] else "physical range [0, 1]", float(S[bad]),
+                    float(bound_row[bad]), float(rounding[bad])))
+        return np.where(zero_b, S, np.clip(S, 0.0, 1.0))
+
     def _waveform_dispersed_signal(self, model_name, model, acquisition_scheme, parameters,
                                    distribution_parameters, odf_lm):
         """``int E(n) w(n) dOmega`` of one compartment on a waveform scheme: ``E_lm . w_lm`` at the order the
@@ -515,19 +549,15 @@ class DistributedModel:
         bound = np.inf
         for L in candidates:
             E_lm = model.signal_lm(acquisition_scheme, l_max=L, **parameters)
-            bound = float(np.max(watson_truncation_bound(E_lm, sq, kappa, L)))
+            bound_row = watson_truncation_bound(E_lm, sq, kappa, L)
+            bound = float(np.max(bound_row))
             if bound <= tol:
                 # the Watson coefficients by quadrature: the upward recurrence of the analytic ones loses every
                 # digit above order ~24 at small kappa
-                S = E_lm @ watson_sh_stable(mu_cart, kappa, L)
-                # the bound covers the omitted orders; this covers the ones included. A diffusion attenuation is in
-                # [0, 1]; a value outside it beyond the tolerance means the coefficients are not to be trusted
-                if not (np.all(np.isfinite(S)) and np.all(S >= -tol) and np.all(S <= 1.0 + tol)):
-                    raise ValueError(
-                        "{}: l_max={} gives an unphysical attenuation (range {:.4g} to {:.4g}) for '{}' at "
-                        "kappa={:.4g}; use a lower l_max or leave it unset.".format(
-                            type(self).__name__, L, float(np.nanmin(S)), float(np.nanmax(S)), model_name, kappa))
-                return S
+                w_lm = watson_sh_stable(mu_cart, kappa, L)
+                S = E_lm @ w_lm
+                return self._checked_attenuation(
+                    S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
         if self.l_max is not None:
             raise ValueError(
                 "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
@@ -874,8 +904,13 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         Watson density's harmonics, truncated at an order ``l_max``. The error of that truncation is bounded
         (``utils.sh_analytical.watson_truncation_bound``: Cauchy-Schwarz on the orders above ``l_max``) and
         ``l_max`` is the smallest of 8, 12, ..., 40 whose bound is within ``sh_tolerance`` (an absolute
-        attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Not below
-        ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``.
+        attenuation) for every measurement; a ``kappa`` no order up to 40 resolves is refused. Finite, and not below
+        ``utils.sh_analytical.MIN_TRUNCATION_TOLERANCE``. The same tolerance is the physical-range contract: the
+        dispersed attenuation is returned inside [0, 1]. A row outside it by no more than its own truncation bound
+        (order-aware, computed per row) plus the rounding of the coefficients is the expansion's ringing and is clipped;
+        a weak signal, of the order of that bound, may be zeroed there. A row beyond it is refused, by name: a
+        faulty kernel or an invalid input would otherwise pass as a physical value. An exact b = 0 row is checked to be
+        normalised (attenuation 1 within rounding) and never clipped.
     l_max: int or None,
         an even order to use instead of the derived one; refused, by name, where its bound exceeds
         ``sh_tolerance``.
@@ -883,10 +918,10 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
     _model_type = 'SphericalDistributedModel'
 
     def __init__(self, models, parameter_links=None, *, sh_tolerance=DEFAULT_SH_TOLERANCE, l_max=None):
-        if not sh_tolerance >= MIN_TRUNCATION_TOLERANCE:
+        if not (np.isfinite(sh_tolerance) and sh_tolerance >= MIN_TRUNCATION_TOLERANCE):
             raise ValueError(
-                "SD1WatsonDistributed: sh_tolerance={!r} is below {:g}, the smallest the truncation bound "
-                "resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
+                "SD1WatsonDistributed: sh_tolerance={!r} is not finite or is below {:g}, the smallest the truncation "
+                "bound resolves in float64".format(sh_tolerance, MIN_TRUNCATION_TOLERANCE))
         self.sh_tolerance = float(sh_tolerance)
         self.l_max = None if l_max is None else even_order(l_max, "SD1WatsonDistributed: l_max")
         self.models = models

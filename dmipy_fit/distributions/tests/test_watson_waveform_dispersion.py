@@ -32,9 +32,11 @@ from dmipy_fit.signal_models.cylinder_models import (
     C4CylinderGaussianPhaseApproximation as C4, perpendicular_exponent_tensor)
 from dmipy_fit.signal_models.cylinder_models import C1Stick
 from dmipy_fit.signal_models.gaussian_models import G2Zeppelin
+from dmipy_fit.utils import utils
 from dmipy_fit.utils.sh_analytical import (
-    MIN_TRUNCATION_TOLERANCE, gaussian_kernel_squared_integral, gaussian_signal_lm,
+    MIN_TRUNCATION_TOLERANCE, gaussian_kernel_squared_integral, gaussian_signal_lm, watson_sh_stable,
     watson_truncation_bound)
+from dmipy_fit.distributions import distributions
 
 DIAMETER = 5e-6
 D = 1.7e-9
@@ -481,3 +483,164 @@ def test_zeppelin_dispersed_waveform_signal_meets_tolerance():
     W = np.exp(KAPPA * t ** 2)
     ref = np.sum(w[:, None] * W * E) / np.sum(w[:, None] * W * np.ones_like(E))
     assert abs(S - ref) <= model.sh_tolerance
+
+
+# ------------------------------------------------------------------------------------------------------------
+# the physical range of the dispersed attenuation, and the tolerance that defines it
+# ------------------------------------------------------------------------------------------------------------
+
+STICK_D = 2.5e-9
+STICK_ODI = 0.027
+STICK_B = 4.9e9         # 4,900 s/mm^2
+STICK_ANGLE = 0.194     # rad between the fibre and the gradient
+
+
+def _linear_scheme(b_target, delta=0.02):
+    """One trapezoid-OGSE row along x, its amplitude set to give ``b_target`` (b scales with G^2)."""
+    def build(g):
+        seq = ogse(np.array([[1.0, 0.0, 0.0]]), np.array([1.0 / (2.0 * delta)]), np.array([delta]),
+                   shape="trapezoid", Delta=delta + REFOCUSING_GAP, gradient_strengths=np.array([g]))
+        return AcquisitionScheme(seq, require_b0=False)
+    g0 = 0.1
+    return build(g0 * np.sqrt(b_target / build(g0).bvalues[0]))
+
+
+def _stick_dispersed(scheme, angle, odi=STICK_ODI):
+    """The Watson-dispersed stick for a fibre ``angle`` away from the gradient (along x)."""
+    model = SD1WatsonDistributed([C1Stick()])
+    kw = {n: ([np.pi / 2.0 - angle, 0.0] if n.endswith('mu') else odi if n.endswith('odi') else STICK_D)
+          for n in model.parameter_names}
+    return float(model(scheme, **kw)[0])
+
+
+def test_dispersed_attenuation_is_inside_the_physical_range():
+    """At a high b and a narrow dispersion the stick's signal is of order 1e-6 and the truncated expansion rings below
+    zero, by less than ``sh_tolerance``. An attenuation is in [0, 1]: the value is returned clipped into it."""
+    scheme = _linear_scheme(STICK_B)
+    values = np.array([_stick_dispersed(scheme, a) for a in np.linspace(0.0, 0.5, 51)])
+    assert np.all(values >= 0.0) and np.all(values <= 1.0), values.min()
+    reported = _stick_dispersed(scheme, STICK_ANGLE)
+    assert 0.0 <= reported <= SD1WatsonDistributed([C1Stick()]).sh_tolerance
+
+
+class _OffsetStick(C1Stick):
+    """A stick whose harmonic kernel is wrong by a constant factor, so the expansion leaves [0, 1] by more than the
+    tolerance (the bound on the omitted orders alone does not see it)."""
+    factor = 1.0
+
+    def signal_lm(self, acquisition_scheme, l_max=8, **kwargs):
+        return self.factor * super().signal_lm(acquisition_scheme, l_max=l_max, **kwargs)
+
+    def signal_squared_integral(self, acquisition_scheme, **kwargs):
+        return self.factor ** 2 * super().signal_squared_integral(acquisition_scheme, **kwargs)
+
+
+def test_attenuation_beyond_the_tolerance_is_refused_not_clipped():
+    stick = _OffsetStick()
+    stick.factor = 3.0
+    model = SD1WatsonDistributed([stick])
+    kw = {n: ([0.0, 0.0] if n.endswith('mu') else STICK_ODI if n.endswith('odi') else D)
+          for n in model.parameter_names}
+    with pytest.raises(ValueError, match="unphysical attenuation"):
+        model(_linear_scheme(1e9), **kw)
+
+
+@pytest.mark.parametrize("given", [np.inf, -np.inf])
+def test_infinite_tolerance_is_refused_by_parameter_name(given):
+    with pytest.raises(ValueError, match="sh_tolerance"):
+        SD1WatsonDistributed([C4()], sh_tolerance=given)
+
+
+# ----------------------------------------------------------------------------------------------------------
+# the clip is for the expansion's ringing only: a faulty kernel or an invalid input is refused, by name
+# ----------------------------------------------------------------------------------------------------------
+
+def _pgse_row(b):
+    return AcquisitionScheme.from_pgse([b], [[1.0, 0.0, 0.0]], delta=0.01, Delta=0.03)
+
+
+def _gain_stick_model(gain):
+    stick = _OffsetStick()
+    stick.factor = gain
+    return SD1WatsonDistributed([stick])
+
+
+def _stick_kw(model, lambda_par=STICK_D, angle=0.0):
+    return {n: ([np.pi / 2.0 - angle, 0.0] if n.endswith('mu') else STICK_ODI if n.endswith('odi') else lambda_par)
+            for n in model.parameter_names}
+
+
+def test_a_kernel_gain_at_b0_is_refused_not_clipped_to_one():
+    """A kernel 1.00005 too large gives 1.00005 at b = 0 (order-8 bound 2e-7): not the ringing the clip is for."""
+    model = _gain_stick_model(1.00005)
+    with pytest.raises(ValueError, match=r"unphysical attenuation.*b = 0, normalisation"):
+        model(_pgse_row(0.0), **_stick_kw(model))
+
+
+def test_a_kernel_gain_at_a_low_positive_b_is_refused_not_clipped_to_one():
+    """The same gain at 0.01 s/mm^2 (raw 1.000027, bound 2e-7) is above what the row's bound explains."""
+    model = _gain_stick_model(1.00005)
+    with pytest.raises(ValueError, match=r"unphysical attenuation.*physical range"):
+        model(_pgse_row(1e4), **_stick_kw(model))
+
+
+def test_exact_b0_is_normalised_and_returned_unclipped():
+    """An exact b = 0 row of the honest stick is 1 within rounding, and is not passed through ``clip``."""
+    model = SD1WatsonDistributed([C1Stick()])
+    value = float(model(_pgse_row(0.0), **_stick_kw(model))[0])
+    assert abs(value - 1.0) < 1e-12
+
+
+def test_exact_b0_beside_a_positive_row_is_normalised():
+    scheme = AcquisitionScheme.from_pgse([0.0, 1e9], [[1.0, 0.0, 0.0]] * 2, delta=0.01, Delta=0.03)
+    model = SD1WatsonDistributed([C1Stick()])
+    value = model(scheme, **_stick_kw(model))
+    assert abs(value[0] - 1.0) < 1e-12 and 0.0 < value[1] < 1.0
+
+
+@pytest.mark.parametrize("gain", [1.0 + 1e-3, 3.0])
+def test_a_gain_far_above_the_row_bound_is_refused_at_a_positive_b(gain):
+    model = _gain_stick_model(gain)
+    with pytest.raises(ValueError, match="unphysical attenuation"):
+        model(_pgse_row(1e4), **_stick_kw(model))
+
+
+def test_negative_axial_diffusivity_is_refused_by_name_at_the_direct_call():
+    scheme = _linear_scheme(STICK_B)
+    with pytest.raises(ValueError, match="lambda_par"):
+        C1Stick()(scheme, mu=[np.pi / 2.0, 0.0], lambda_par=-1e-14)
+    with pytest.raises(ValueError, match="lambda_par"):
+        C1Stick().signal_lm(scheme, mu=[np.pi / 2.0, 0.0], lambda_par=-1e-14)
+
+
+def test_negative_axial_diffusivity_is_not_clipped_to_one_through_the_watson_stick():
+    """b = 4,900 s/mm^2 OGSE row, fibre 0.194 rad from x, lambda_par = -1e-14: the raw value is 1.000045 and was clipped
+    to 1; the stick now refuses the diffusivity by name."""
+    scheme = _linear_scheme(STICK_B)
+    model = SD1WatsonDistributed([C1Stick()])
+    with pytest.raises(ValueError, match="lambda_par"):
+        model(scheme, **_stick_kw(model, lambda_par=-1e-14, angle=STICK_ANGLE))
+
+
+def test_genuine_ringing_is_clipped_to_zero_within_the_rows_own_bound():
+    """The same acquisition with the physical 2.5e-9 m^2/s: at 0.194 rad the order-16 expansion is -5.4e-6, inside its
+    own truncation bound (9.5e-5): it is ringing, and the returned value is exactly 0."""
+    scheme = _linear_scheme(STICK_B)
+    model = SD1WatsonDistributed([C1Stick()])
+    kappa = float(np.asarray(distributions.odi2kappa(STICK_ODI)).flat[0])
+    kw = _stick_kw(model, angle=STICK_ANGLE)
+    params = {'mu': kw[[n for n in kw if n.endswith('mu')][0]], 'lambda_par': STICK_D}
+    stick = C1Stick()
+    E_lm = stick.signal_lm(scheme, l_max=16, **params)
+    raw = float((E_lm @ watson_sh_stable(utils.unitsphere2cart_1d(params['mu']), kappa, 16))[0])
+    bound = float(watson_truncation_bound(E_lm, stick.signal_squared_integral(scheme, **params), kappa, 16)[0])
+    assert -2e-5 < raw < 0.0 and -raw < bound < 1e-4
+    assert float(model(scheme, **kw)[0]) == 0.0
+
+
+def test_exact_b0_within_rounding_is_returned_as_computed_never_clipped():
+    """A gain of 4e-14 (inside the coefficient rounding allowance) is accepted at b = 0 and the value is the computed
+    one, above 1: a b = 0 row is checked for normalisation, not clipped."""
+    model = _gain_stick_model(1.0 + 4e-14)
+    value = float(model(_pgse_row(0.0), **_stick_kw(model))[0])
+    assert value > 1.0 and abs(value - 1.0) < 1e-12

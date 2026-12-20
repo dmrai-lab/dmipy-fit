@@ -12,7 +12,7 @@ from ..utils import utils
 from ..core.constants import CONSTANTS
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
-from ._kernel_lm import GaussianKernelLM, require_set
+from ._kernel_lm import GaussianKernelLM, require_diffusivity, require_set
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
 from ._q0 import q0_safe_pgse
 from ..utils.sh_basis import real_sh_tournier, symmetric_sphere
@@ -132,7 +132,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
         attenuation : float or array, shape(N),
             signal attenuation
         '''
-        lambda_par_ = kwargs.get('lambda_par', self.lambda_par)
+        lambda_par_ = require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick')
         mu = kwargs.get('mu', self.mu)
         if use_jax:
             from dmipy_analytic.jax import gaussian as jgaussian
@@ -191,7 +191,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
 
     def _kernel_terms(self, acquisition_scheme, **kwargs):
         """``E(n) = pre * exp(-n^T M n)``: ``M`` the traceless part of ``lambda_par B``."""
-        lambda_par = float(kwargs.get('lambda_par', self.lambda_par))
+        lambda_par = float(require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick'))
         B = acquisition_scheme.btensor()          # (n_m, 3, 3)
         trB = np.trace(B, axis1=1, axis2=2)
         M = lambda_par * (B - trB[:, None, None] / 3.0 * np.eye(3))
@@ -593,32 +593,76 @@ class C4CylinderGaussianPhaseApproximation(
 
         osc_freq = getattr(acquisition_scheme, 'oscillation_frequency', None)
 
+        n_m = acquisition_scheme.number_of_measurements
+        g = acquisition_scheme.gradient_strengths
+        delta = acquisition_scheme.delta
+        Delta = acquisition_scheme.Delta
+
         # ------------------------------------------------------------------
-        # Gamma_lm path: waveform with rotating gradient directions.
-        # Triggered when _G is stored AND the gradient direction actually
-        # rotates across timesteps (colinear waveforms stay on the existing
-        # PGSE/OGSE paths which are more accurate for fixed directions).
+        # Each row is decided by what it IS, never by the other rows of the scheme:
+        #  * b = 0 (exactly): no diffusion weighting, the attenuation is exactly 1 -- whether or not the row carries
+        #    timing, and whatever the other rows are;
+        #  * a row that plays a waveform -- by how it was BUILT (``AcquisitionScheme.plays_waveform``: ``from_waveform``, a
+        #    refocused or b-tensor waveform, a user-supplied gradient), whatever scalar timing it declares or a protocol
+        #    zero-fills -- or one that rotates: the exponent of its played waveform (the Gamma_lm kernel, evaluated at
+        #    the axis ``mu``);
+        #  * a row built from PGSE parameters (``from_pgse``, ``from_pgste``): the PGSE / OGSE paths below (the
+        #    closed form), whatever samples its waveform also carries.
         # Guard R < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
         # ------------------------------------------------------------------
+        zero_b = np.asarray(bvals) == 0
         _G = getattr(acquisition_scheme, '_G', None)
-        if (_G is not None and R < 1e-3
-                and _waveform_directions_rotate(_G)):
+        on_waveform = np.zeros(n_m, dtype=bool)
+        if _G is not None and R < 1e-3:
+            if not hasattr(acquisition_scheme, 'plays_waveform'):
+                raise TypeError("a scheme that carries a gradient waveform must say how each row was built "
+                                "(plays_waveform: PGSE parameters or a played waveform); build it with an "
+                                "AcquisitionScheme constructor")
+            ogse_row = np.zeros(n_m, dtype=bool)
+            if osc_freq is not None:
+                ogse_row = np.asarray(osc_freq) != 0     # an OGSE row is its own waveform integral below
+            on_waveform = ~zero_b & (_waveform_rows_rotate(_G) | (acquisition_scheme.plays_waveform & ~ogse_row))
+        if on_waveform.any():
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
             # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
             M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
-            return np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
+            E_waveform = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
+        independent = zero_b | on_waveform
+        row_family = getattr(acquisition_scheme, 'row_family', None)
+        if row_family is not None:
+            # a row built as a PGSE takes the closed form, which needs its scalar timing and gradient strength; a
+            # PGSE-family row without them (e.g. a designed stimulated-echo waveform) is refused, not rerouted
+            # (only PGSE-family rows: an OGSE row is its own waveform integral below and reads no scalar timing)
+            from ..core.acquisition_scheme import PGSE_FAMILIES
+            is_pgse = np.array([str(f).removesuffix('-split') in PGSE_FAMILIES for f in row_family], dtype=bool)
+            needs_closed_form = ~independent & is_pgse & (np.ones(n_m, dtype=bool) if osc_freq is None
+                                                          else np.asarray(osc_freq) == 0)
+            unfit = np.zeros(n_m, dtype=bool)
+            for quantity in (g, delta, Delta):
+                if quantity is None:
+                    unfit |= needs_closed_form
+                else:
+                    q = np.asarray(quantity, dtype=float)
+                    unfit |= needs_closed_form & ~(np.isfinite(q) & (q > 0))
+            if unfit.any():
+                fams = sorted({str(row_family[m]) for m in np.flatnonzero(unfit)})
+                raise ValueError(f"a {'/'.join(fams)} row needs gradient strength and timing (delta, Delta) for the "
+                                 f"closed form; {int(unfit.sum())} of {n_m} rows have none; a designed waveform must "
+                                 "be built as a waveform (AcquisitionScheme.from_waveform)")
+        if independent.all():
+            return np.where(zero_b, 1.0, E_waveform) if on_waveform.any() else np.ones(n_m)
 
-        g = acquisition_scheme.gradient_strengths
-        delta = acquisition_scheme.delta
-        Delta = acquisition_scheme.Delta
+        # rows decided above get a stand-in timing and no gradient here: their value is overwritten below
+        g = np.where(independent, 0.0, g)
+        delta = np.where(independent, 1.0, delta)
+        Delta = np.where(independent, 1.0, Delta)
         mu_perpendicular_plane = np.eye(3) - np.outer(mu_cart, mu_cart)
         magnitude_perpendicular = np.linalg.norm(
             np.dot(mu_perpendicular_plane, n.T),
             axis=0
         )
         E_parallel = gaussian.stick(bvals, n, mu_cart, lambda_par)
-        n_m = acquisition_scheme.number_of_measurements
         E_perpendicular = np.ones(n_m, dtype=float)
 
         if osc_freq is None or np.all(osc_freq == 0):
@@ -635,6 +679,8 @@ class C4CylinderGaussianPhaseApproximation(
             # Mixed or pure OGSE path — dispatch per measurement
             # ----------------------------------------------------------------
             for m in range(n_m):
+                if independent[m]:
+                    continue
                 G_m = float(g[m])
                 G_perp_m = G_m * float(magnitude_perpendicular[m])
                 if G_perp_m == 0.0:
@@ -662,7 +708,9 @@ class C4CylinderGaussianPhaseApproximation(
                     E_perpendicular[m] = np.exp(-np.sum(mu_perpendicular_plane * Gam))   # tr[(I - mu mu^T) Gamma]
 
         E = E_parallel * E_perpendicular
-        return E
+        if on_waveform.any():
+            E = np.where(on_waveform, E_waveform, E)
+        return np.where(zero_b, 1.0, E)
 
     def signal_from_gamma_lm(self, acquisition_scheme, **kwargs):
         """Evaluate cylinder GPA signal via the fast-eigenmode Gamma_lm path.
@@ -809,7 +857,12 @@ def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gam
 
 
 def _waveform_directions_rotate(G):
-    """Return True if any measurement in G has non-colinear gradient directions.
+    """Return True if any measurement in G has non-colinear gradient directions (see ``_waveform_rows_rotate``)."""
+    return bool(np.any(_waveform_rows_rotate(G)))
+
+
+def _waveform_rows_rotate(G):
+    """Per measurement: True where its gradient directions are not colinear.
 
     Parameters
     ----------
@@ -818,7 +871,7 @@ def _waveform_directions_rotate(G):
 
     Returns
     -------
-    bool
+    ndarray of bool, shape (n_m,)
     """
     G_f = G.astype(np.float64)
     mag = np.linalg.norm(G_f, axis=-1, keepdims=True)  # (n_m, n_t, 1)
@@ -826,7 +879,7 @@ def _waveform_directions_rotate(G):
     # the reference direction is the largest sample's: the first may be zero (a ramp starts from rest)
     ref = np.take_along_axis(G_hat, np.argmax(mag, axis=1)[:, None, :], axis=1)   # (n_m, 1, 3)
     cross = np.cross(G_hat, ref)                        # (n_m, n_t, 3)
-    return bool(np.any(np.linalg.norm(cross, axis=-1) > 1e-6))
+    return np.any(np.linalg.norm(cross, axis=-1) > 1e-6, axis=1)
 
 
 def E_lm_from_exponent_coeffs(c0, c2m, l_max=4):
