@@ -191,7 +191,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
 
     def _kernel_terms(self, acquisition_scheme, **kwargs):
         """``E(n) = pre * exp(-n^T M n)``: ``M`` the traceless part of ``lambda_par B``."""
-        lambda_par = require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick')
+        lambda_par = float(require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick'))
         B = acquisition_scheme.btensor()          # (n_m, 3, 3)
         trB = np.trace(B, axis1=1, axis2=2)
         M = lambda_par * (B - trB[:, None, None] / 3.0 * np.eye(3))
