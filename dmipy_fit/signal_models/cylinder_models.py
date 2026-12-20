@@ -12,7 +12,7 @@ from ..utils import utils
 from ..core.constants import CONSTANTS
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
-from ._kernel_lm import GaussianKernelLM, require_set
+from ._kernel_lm import GaussianKernelLM, require_diffusivity, require_set
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
 from ._q0 import q0_safe_pgse
 from ..utils.sh_basis import real_sh_tournier, symmetric_sphere
@@ -132,7 +132,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
         attenuation : float or array, shape(N),
             signal attenuation
         '''
-        lambda_par_ = kwargs.get('lambda_par', self.lambda_par)
+        lambda_par_ = require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick')
         mu = kwargs.get('mu', self.mu)
         if use_jax:
             from dmipy_analytic.jax import gaussian as jgaussian
@@ -191,7 +191,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
 
     def _kernel_terms(self, acquisition_scheme, **kwargs):
         """``E(n) = pre * exp(-n^T M n)``: ``M`` the traceless part of ``lambda_par B``."""
-        lambda_par = float(kwargs.get('lambda_par', self.lambda_par))
+        lambda_par = require_diffusivity(kwargs.get('lambda_par', self.lambda_par), 'lambda_par', 'C1Stick')
         B = acquisition_scheme.btensor()          # (n_m, 3, 3)
         trB = np.trace(B, axis1=1, axis2=2)
         M = lambda_par * (B - trB[:, None, None] / 3.0 * np.eye(3))

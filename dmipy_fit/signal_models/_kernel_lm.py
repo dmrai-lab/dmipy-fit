@@ -74,3 +74,13 @@ def require_set(value, name, owner):
     if not np.isfinite(x):
         raise ValueError(f"{owner}: '{name}' must be a finite number, got {value!r}")
     return x
+
+
+def require_diffusivity(value, name, owner):
+    """``value`` as a finite, non-negative float (a diffusivity, m^2/s), or a ``ValueError`` naming the parameter
+    ``name`` of ``owner``. A negative diffusivity makes ``exp(-b D)`` grow with b: outside the fitting range and not a
+    tissue, so a direct call refuses it instead of returning an attenuation above 1."""
+    x = require_set(value, name, owner)
+    if x < 0.0:
+        raise ValueError(f"{owner}: '{name}' must be non-negative (a diffusivity), got {value!r}")
+    return x
