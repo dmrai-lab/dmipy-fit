@@ -19,8 +19,9 @@ class ModelSubstrate:
 
     Parameters
     ----------
-    model : a dmipy-fit compartment model instance (``C1Stick()``, ``C4CylinderGaussianPhaseApproximation()``,
-        ``G1Ball()``, ...). A ``DistributedModel`` is refused.
+    model : a dmipy-fit compartment model instance, such as ``C1Stick()`` or
+        ``C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)``.
+        A ``DistributedModel`` is refused.
     m0 : float               proton density of the substrate, required as on a pack.
     T2_s, T1_s : float       optional scalar relaxation weights ``exp(-TE / T2)`` and ``exp(-TM / T1)`` of a
                              sequence's echo and mixing times: what fit's ``eta`` models carry.

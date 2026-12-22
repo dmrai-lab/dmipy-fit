@@ -26,9 +26,9 @@ C1  noddi()                           9  ODF dispersion  Zhang et al. 2012, Neur
 C2  bingham_noddi()                   9  ODF dispersion  Tariq et al. 2016, NeuroImage 133
 C3  noddida()                         5  ODF dispersion  Jelescu et al. 2016, NMR Biomed 29
 C4  mcsmt()                           5  Spherical mean  Kaden et al. 2016, NeuroImage 139
-E1  charmed()                         7  Cylinder        Assaf & Basser 2005, NeuroImage 27
-E2  axcaliber()                       4  Cylinder diam   Assaf et al. 2008, MRM 59
-E3  active_ax()                       5  Cylinder diam   Alexander et al. 2010, NeuroImage 52
+E1  charmed                          7  Cylinder        Assaf & Basser 2005, NeuroImage 27
+E2  axcaliber                        4  Cylinder diam   Assaf et al. 2008, MRM 59
+E3  active_ax                        5  Cylinder diam   Alexander et al. 2010, NeuroImage 52
 F1  verdict()                         3  Soma/sphere     Panagiotaki et al. 2014, Cancer Res 74
 F2  sandi()                           4  Soma/neurite    Palombo et al. 2020, NeuroImage 215
 F3  impulsed()                        3  Soma/tumour     Xu et al. 2019, Magn Reson Med
@@ -364,7 +364,7 @@ def mcsmt():
 # E. Cylinder / axon-diameter models
 # ===========================================================================
 
-def charmed():
+def charmed(*, diffusion_perpendicular):
     """CHARMED: Callaghan cylinder (restricted) + tortuous Zeppelin (hindered).
 
     Orientation and lambda_par shared; uses C3 Callaghan solution
@@ -374,9 +374,11 @@ def charmed():
     readable (abstract only), so the tortuosity link D_h_perp = D_par
     (1 - f_r) and the shared parallel diffusivity are unverified.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Assaf & Basser 2005, NeuroImage 27, doi:10.1016/j.neuroimage.2005.03.042
     """
-    cyl  = C3CylinderCallaghanApproximation()
+    cyl  = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
     zepp = G2Zeppelin()
     mcm  = MultiCompartmentModel([cyl, zepp])
     mcm.set_tortuous_parameter(
@@ -392,7 +394,7 @@ def charmed():
     return mcm
 
 
-def axcaliber():
+def axcaliber(*, diffusion_perpendicular):
     """AxCaliber: Gamma-distributed Callaghan cylinders + Zeppelin.
 
     Estimates the axon size distribution (α, β of the Gamma distribution of
@@ -401,10 +403,13 @@ def axcaliber():
     times. The hindered diffusivity D_h is free (Eq. 2, perpendicular to the
     axons) and the intra-axonal diffusivity is fixed.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Assaf, Blumenfeld-Katzir, Yovel & Basser 2008, MRM 59
     doi:10.1002/mrm.21577
     """
-    gamma_cyl = DD1GammaDistributed([C3CylinderCallaghanApproximation()])
+    cyl = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
+    gamma_cyl = DD1GammaDistributed([cyl])
     mcm = MultiCompartmentModel([gamma_cyl, G2Zeppelin()])
     mcm.set_equal_parameter(
         'DD1GammaDistributed_1_C3CylinderCallaghanApproximation_1_mu',
@@ -413,7 +418,7 @@ def axcaliber():
     return mcm
 
 
-def active_ax():
+def active_ax(*, diffusion_perpendicular):
     """ActiveAx: single-diameter Callaghan cylinder + tortuous Zeppelin + CSF Ball.
 
     Orientationally invariant indices of axon diameter and density. The
@@ -425,11 +430,13 @@ def active_ax():
     not included. Primary source read as abstract only; the model structure is
     from Dyrby et al. 2013 and Sepehrband et al. 2016.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Alexander et al. 2010, NeuroImage 52
     doi:10.1016/j.neuroimage.2010.05.043
     """
-    mcm = MultiCompartmentModel([
-        C3CylinderCallaghanApproximation(), G2Zeppelin(), G1Ball()])
+    cyl = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
+    mcm = MultiCompartmentModel([cyl, G2Zeppelin(), G1Ball()])
     mcm.set_tortuous_parameter(          # tortuosity before set_equal
         'G2Zeppelin_1_lambda_perp',
         'C3CylinderCallaghanApproximation_1_lambda_par',

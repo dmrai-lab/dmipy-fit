@@ -18,6 +18,8 @@ Reported by a user against dmipy-fit 2.1.0. Two distinct problems:
     spherical-mean use of S4 raised ``AttributeError``. Fixed by reusing the
     per-measurement ``delta``/``Delta`` arrays (present on every scheme type).
 """
+from functools import partial
+
 import types
 
 import numpy as np
@@ -46,8 +48,8 @@ BARE_MODELS = [
     S3SphereCallaghanApproximation,
     S4SphereGaussianPhaseApproximation,
     C2CylinderStejskalTannerApproximation,
-    C3CylinderCallaghanApproximation,
-    C4CylinderGaussianPhaseApproximation,
+    partial(C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9),
+    partial(C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9),
 ]
 
 
@@ -102,7 +104,7 @@ def test_c4_cylinder_pgse_independent_of_shell_delta():
     scheme stub that exposes everything C4 reads *except* shell_delta must give
     the same signal as the full scheme."""
     acq = _scheme(TE=None)
-    c4 = C4CylinderGaussianPhaseApproximation()
+    c4 = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
     kw = dict(mu=[0., 0.], lambda_par=1.7e-9, diameter=6e-6)
     E_full = np.asarray(c4(acq, **kw))
 

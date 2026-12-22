@@ -60,7 +60,13 @@ def _simulate_finite(framework, scheme=UNIVERSAL, extra=None):
 def _stick():   return cylinder_models.C1Stick()
 def _zepp():    return gaussian_models.G2Zeppelin()
 def _ball():    return gaussian_models.G1Ball()
-def _c4():      return cylinder_models.C4CylinderGaussianPhaseApproximation()
+def _c3():
+    return cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
+
+
+def _c4():
+    return cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
+
 def _s4():      return sphere_models.S4SphereGaussianPhaseApproximation()
 
 # Representative leaf capability groups
@@ -69,8 +75,8 @@ _ANISO_DISPERSABLE = {
     'G2Zeppelin': gaussian_models.G2Zeppelin,
     'G3TemporalZeppelin': gaussian_models.G3TemporalZeppelin,
     'C2Cylinder': cylinder_models.C2CylinderStejskalTannerApproximation,
-    'C3Cylinder': cylinder_models.C3CylinderCallaghanApproximation,
-    'C4Cylinder': cylinder_models.C4CylinderGaussianPhaseApproximation,
+    'C3Cylinder': _c3,
+    'C4Cylinder': _c4,
 }
 _ISOTROPIC = {
     'G1Ball': gaussian_models.G1Ball,
@@ -84,8 +90,8 @@ _HAS_DIAMETER = {  # spatial-distribution-eligible spheres and cylinders
     'S3Sphere': sphere_models.S3SphereCallaghanApproximation,
     'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
     'C2Cylinder': cylinder_models.C2CylinderStejskalTannerApproximation,
-    'C3Cylinder': cylinder_models.C3CylinderCallaghanApproximation,
-    'C4Cylinder': cylinder_models.C4CylinderGaussianPhaseApproximation,
+    'C3Cylinder': _c3,
+    'C4Cylinder': _c4,
 }
 _NO_DIAMETER = {
     'G1Ball': gaussian_models.G1Ball, 'S1Dot': sphere_models.S1Dot,
@@ -269,7 +275,7 @@ _ALL_SCHEME_MODELS = {
     'C1Stick': cylinder_models.C1Stick,
     'G2Zeppelin': gaussian_models.G2Zeppelin,
     'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
-    'C4Cylinder': cylinder_models.C4CylinderGaussianPhaseApproximation,
+    'C4Cylinder': _c4,
 }
 
 
@@ -292,9 +298,8 @@ def test_models_finite_on_every_scheme_combination(combo_name, model_name):
 def test_gaussianphase_restriction_runs_on_btensor(scheme_name):
     """S4/C4 now evaluate multidimensional b-tensor encoding (per-component
     sphere GPA / gamma_lm cylinder) instead of raising -- finite, physical."""
-    for cls in (sphere_models.S4SphereGaussianPhaseApproximation,
-                cylinder_models.C4CylinderGaussianPhaseApproximation):
-        _simulate_finite(MultiCompartmentModel(models=[cls()]),
+    for factory in (_s4, _c4):
+        _simulate_finite(MultiCompartmentModel(models=[factory()]),
                          scheme=_ATOMS[scheme_name])
 
 
@@ -327,7 +332,7 @@ def test_gaussianphase_btensor_block_consistent_in_mixed_scheme():
     n = ste.number_of_measurements
     for cls, kw in (
         (sphere_models.S4SphereGaussianPhaseApproximation, {'diameter': 8e-6}),
-        (cylinder_models.C4CylinderGaussianPhaseApproximation,
+        (_c4,
          {'mu': [0.3, 0.5], 'lambda_par': 1.7e-9, 'diameter': 8e-6})):
         m = cls()
         E_standalone = np.asarray(m(ste, **kw))

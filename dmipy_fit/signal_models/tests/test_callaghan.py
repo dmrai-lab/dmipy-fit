@@ -20,7 +20,7 @@ def test_RTAP_to_diameter_callaghan(samples=10000):
     scheme = acquisition_scheme_from_qvalues(qvals_perp, n_perp, delta, Delta)
 
     callaghan = cylinder_models.C3CylinderCallaghanApproximation(
-        mu=mu, lambda_par=lambda_par, diameter=diameter)
+        diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=lambda_par, diameter=diameter)
 
     E_callaghan = callaghan(scheme)
 

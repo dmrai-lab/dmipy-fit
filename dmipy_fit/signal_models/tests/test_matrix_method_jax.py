@@ -32,8 +32,8 @@ def test_jax_matches_numpy_all_shapes():
     cyl_s = _scheme([0, 0, 1.])
     sph_s = _scheme([1., 0, 0])
     for E_np, E_jx in (
-            (C5CylinderMatrixMethod(mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=False),
-             C5CylinderMatrixMethod(mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=True)),
+            (C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=False),
+             C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=True)),
             (S5SphereMatrixMethod(diameter=10e-6)(sph_s, use_jax=False),
              S5SphereMatrixMethod(diameter=10e-6)(sph_s, use_jax=True)),
             (P5PlaneMatrixMethod(diameter=10e-6)(sph_s, use_jax=False),

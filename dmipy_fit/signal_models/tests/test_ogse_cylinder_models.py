@@ -53,7 +53,7 @@ def test_c4_pgse_bit_identical():
 
     mu = np.array([np.pi / 2, 0.])   # pointing along x (perpendicular to gradient)
     c4 = C4CylinderGaussianPhaseApproximation(
-        mu=mu, lambda_par=1.7e-9, diameter=diam)
+        diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=1.7e-9, diameter=diam)
 
     E_new = c4(scheme)
 

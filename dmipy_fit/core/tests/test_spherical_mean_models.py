@@ -19,8 +19,8 @@ scheme = wu_minn_hcp_acquisition_scheme()
 models = [
     cylinder_models.C1Stick(),
     cylinder_models.C2CylinderStejskalTannerApproximation(),
-    cylinder_models.C3CylinderCallaghanApproximation(),
-    cylinder_models.C4CylinderGaussianPhaseApproximation(),
+    cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9),
+    cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9),
     gaussian_models.G1Ball(),
     gaussian_models.G2Zeppelin(),
     gaussian_models.G3TemporalZeppelin(),
@@ -29,8 +29,8 @@ models = [
 
 distributable_models = [
     cylinder_models.C2CylinderStejskalTannerApproximation(),
-    cylinder_models.C3CylinderCallaghanApproximation(),
-    cylinder_models.C4CylinderGaussianPhaseApproximation(),
+    cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9),
+    cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9),
 ]
 
 
