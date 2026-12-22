@@ -3,9 +3,12 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
+from dmipy_fit.core.constants import DIFFUSIVITY_SCALING
 from dmipy_fit.phantom import ModelSubstrate, analytic_substrate
-from dmipy_fit.signal_models.cylinder_models import C1Stick
-from dmipy_fit.signal_models.gaussian_models import G1Ball
+from dmipy_fit.signal_models.cylinder_models import (
+    C1Stick, C4CylinderGaussianPhaseApproximation, C5CylinderMatrixMethod,
+)
+from dmipy_fit.signal_models.gaussian_models import G1Ball, G2Zeppelin, G3TemporalZeppelin
 
 from dmipy_replay import sequences                                     # noqa: E402
 from dmipy_replay.phantom import Grid                              # noqa: E402
@@ -96,3 +99,114 @@ def test_a_model_is_full_tier_with_zeros():
         S1 = ph.replay(seq, scanner=3.0)
     assert not [w for w in rec if "closed form" in str(w.message)]         # fit's own b0 notice is not about this
     npt.assert_allclose(S1, ph.replay(seq))
+
+
+def _absolute_legendre_tail(axial, transverse, degree):
+    """Sum |c_l| above degree, using shifted Rodrigues and Euler's 1F1 integral.
+
+    With y = x², P_(2k)(sqrt(y)) is the shifted Jacobi polynomial with
+    weight y^(-1/2). Integration by parts k times transfers the derivatives
+    to the exponential. Odd coefficients vanish by symmetry.
+    """
+    from scipy.special import betaln, gammaln, hyp1f1
+
+    k = np.arange(degree // 2 + 1, 161)[:, None]
+    a = np.abs(axial - transverse)
+    with np.errstate(divide="ignore"):
+        prefactor = np.exp(k * np.log(a) + betaln(k + 0.5, k + 1) - gammaln(k + 1))
+    # Kummer's transformation keeps the argument nonpositive for both signs.
+    first = np.where(axial >= transverse, k + 0.5, k + 1)
+    peak = np.exp(-np.minimum(axial, transverse))
+    coeffs = (4 * k + 1) / 2 * prefactor * hyp1f1(first, 2 * k + 1.5, -a) * peak
+    # Each new beta integral inserts y(1-y) <= 1/4. The resulting ratio
+    # bound decreases with k and bounds the rest by a geometric series.
+    last = k[-1, 0]
+    ratio = (4 * last + 5) / (4 * last + 1) * a / (4 * (last + 1))
+    return coeffs.sum(axis=0) + coeffs[-1] * ratio / (1 - ratio)
+
+
+@pytest.mark.parametrize("diffusivity", DIFFUSIVITY_SCALING * np.array([0.1, 0.5, 1.7, 3.]))
+@pytest.mark.parametrize("radius", [None, 0.05e-6, 0.5e-6, 2.5e-6, 5e-6])
+def test_declared_band_bounds_exact_legendre_tail(diffusivity, radius):
+    from dmipy_analytic.restricted import cylinder
+    from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+
+    b = 1e9 * np.array([0, 0.01, 0.1, 1, 4, 10, 20, 40])
+    seq = sequences.pgse(
+        np.tile([0., 0., 1.], (b.size, 1)), 5e-3, 15e-3, bvalues=b, TE=25e-3, slew_rate=np.inf)
+    if radius is None:
+        form = ModelSubstrate(C1Stick(), m0=1., lambda_par=diffusivity)
+        across = np.zeros_like(b)
+    else:
+        model = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=diffusivity)
+        form = ModelSubstrate(model, m0=1., lambda_par=diffusivity, diameter=2 * radius)
+        scheme = AcquisitionScheme(seq, require_b0=False)
+        across = -np.log(cylinder.gaussian_phase(
+            scheme.gradient_strengths, scheme.delta, scheme.Delta, 2 * radius, diffusivity))
+    along = np.asarray(seq.encoding.bvalues) * diffusivity
+    degree, eps = form.angular_band(seq)
+    assert 0 < eps <= 1e-12
+    assert np.max(_absolute_legendre_tail(along, across, degree)) <= eps
+    # In the stick limit the maximum spreads are 120 and 30. Substituting
+    # these in the ellipse bound at half the error budget gives 122 and 66.
+    assert degree <= 122
+    seq_b10 = sequences.pgse([[0., 0., 1.]], 5e-3, 15e-3, bvalues=[1e10], TE=25e-3, slew_rate=np.inf)
+    assert form.angular_band(seq_b10)[0] <= 66
+
+
+def test_zeppelin_bands_cover_both_signs_of_the_quadratic():
+    seq = _seq()
+    b = np.asarray(seq.encoding.bvalues)
+    lower = 0.1 * DIFFUSIVITY_SCALING
+    for parallel, perpendicular in ((lower, 3e-9), (3e-9, lower), (1e-9, 1e-9)):
+        form = ModelSubstrate(G2Zeppelin(), m0=1., lambda_par=parallel, lambda_perp=perpendicular)
+        degree, eps = form.angular_band(seq)
+        assert np.max(_absolute_legendre_tail(b * parallel, b * perpendicular, degree)) <= eps
+        if parallel == perpendicular:
+            assert (degree, eps) == (0, 0.)
+    model = G3TemporalZeppelin()
+    form = ModelSubstrate(model, m0=1., lambda_par=1.7e-9, lambda_inf=lower, A=2e-12)
+    delta, Delta = np.asarray(seq.encoding.delta), np.asarray(seq.encoding.Delta)
+    transverse = lower + 2e-12 * (np.log(Delta / delta) + 1.5) / (Delta - delta / 3)
+    degree, eps = form.angular_band(seq)
+    assert np.max(_absolute_legendre_tail(b * 1.7e-9, b * transverse, degree)) <= eps
+
+
+@pytest.mark.parametrize("encoding", ["pte", "ogse", "pgse"])
+def test_cylinder_angular_exponent_matches_response(encoding):
+    from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+
+    if encoding == "pte":
+        scheme = AcquisitionScheme.from_btensor_pte([1e10], [0., 0., 1.], 0.02)
+    elif encoding == "ogse":
+        scheme = AcquisitionScheme.from_ogse([1e9], [[1., 0., 0.]], 50., 0.02)
+    else:
+        direction = np.array([[1., 1., 0.]]) / np.sqrt(2)
+        seq = sequences.pgse(direction, 5e-3, 15e-3, bvalues=[2e9], TE=25e-3, slew_rate=np.inf)
+        scheme = AcquisitionScheme(seq, require_b0=False)
+    model = C4CylinderGaussianPhaseApproximation()
+    params = dict(lambda_par=3e-9, diameter=10e-6)
+    form = ModelSubstrate(model, m0=1., T2_s=0.08, **params)
+    matrix, offset, _ = model.angular_exponent(scheme, **params)
+    seq = scheme.sequence
+    degree, eps = form.angular_band(seq)
+    assert degree > 0
+    tensor = matrix[0]
+    eigenvalues, eigenvectors = np.linalg.eigh(tensor)
+    min_exp = offset[0] + eigenvalues[0]
+    max_exp = offset[0] + eigenvalues[-1]
+    assert _absolute_legendre_tail(np.array([max_exp]), np.array([min_exp]), degree)[0] <= eps
+    # All Rayleigh quotients between the extreme eigenvalues occur on this
+    # great circle, including the endpoints.
+    for t in (0., 0.2, 0.5, 0.9, 1.):
+        axis = eigenvectors[:, 0] * np.sqrt(1 - t) + eigenvectors[:, -1] * np.sqrt(t)
+        expected = np.exp(-min_exp - t * (max_exp - min_exp) - float(np.max(seq.encoding.TE)) / 0.08)
+        npt.assert_allclose(form.response(seq, pose=so3.rotation_of(axis)), expected, atol=eps / 4, rtol=0.)
+
+
+def test_isotropic_band_is_exact_and_unknown_oriented_band_names_the_model():
+    ball = ModelSubstrate(G1Ball(), m0=1., lambda_iso=3e-9)
+    assert ball.angular_band(_seq()) == (0, 0.)
+    cylinder = ModelSubstrate(C5CylinderMatrixMethod(), m0=1., lambda_par=1.7e-9, diameter=2e-6)
+    with pytest.raises(ValueError, match="C5CylinderMatrixMethod.*angular band"):
+        cylinder.angular_band(_seq())

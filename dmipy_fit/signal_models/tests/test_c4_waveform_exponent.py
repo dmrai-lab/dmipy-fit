@@ -625,14 +625,17 @@ def test_pruning_a_scheme_with_a_waveform_row_is_refused_by_name_not_rebuilt_as_
 
 
 def _designed_pgste():
+    from dataclasses import replace
+
     from dmipy_replay.sequences import from_pgste_waveform
     G = np.zeros((2, 60, 3))
     G[1, 5:15, 2] = G[1, 45:55, 2] = 0.05
-    return AcquisitionScheme(from_pgste_waveform(G, 1e-3, store_idx=20, recall_idx=40))
+    seq = from_pgste_waveform(G, 1e-3, store_idx=20, recall_idx=40)
+    return AcquisitionScheme(replace(seq, family='pgste'))
 
 
 def test_a_pgste_row_without_gradient_strength_is_refused_by_name_not_a_type_error():
-    """replay's ``from_pgste_waveform`` labels an arbitrary designed waveform 'pgste' and gives no strength."""
+    """A designed waveform explicitly labelled 'pgste' still needs scalar timing and strength."""
     scheme = _designed_pgste()
     assert list(scheme.row_family) == ['pgste'] * 2 and scheme.gradient_strengths is None
     with pytest.raises(ValueError, match=r"pgste row needs gradient strength and timing.*built as a waveform"):

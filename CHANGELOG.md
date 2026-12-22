@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`ModelSubstrate` declares an angular band for dispersed phantom replay.** Sticks,
+  zeppelins (including the temporal zeppelin when PGSE timing is available), and
+  Gaussian-phase cylinders use a uniform bound from their quadratic exponent,
+  including the eigenvalue spread under tensor-valued encoding. Pose-independent
+  compartments declare degree zero. Other oriented compartments are named in
+  the error when dispersed replay requests a bound. Point poses and the
+  dmipy-replay 0.3.4 interface remain supported.
+
 - **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
   reader selects the full rotational average for eligible sphere packs, conditional axial diffusion
   for eligible cylinders, the axial orbit average, or its naive read. The model uses all stored
