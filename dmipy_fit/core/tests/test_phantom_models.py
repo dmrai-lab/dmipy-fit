@@ -5,8 +5,12 @@ import pytest
 
 from dmipy_fit.core.constants import DIFFUSIVITY_SCALING
 from dmipy_fit.phantom import ModelSubstrate, analytic_substrate
+from dmipy_fit.signal_models.capped_cylinder_models import (
+    CC2CappedCylinderStejskalTannerApproximation, CC3CappedCylinderCallaghanApproximation,
+)
 from dmipy_fit.signal_models.cylinder_models import (
-    C1Stick, C4CylinderGaussianPhaseApproximation, C5CylinderMatrixMethod,
+    C1Stick, C2CylinderStejskalTannerApproximation, C3CylinderCallaghanApproximation,
+    C4CylinderGaussianPhaseApproximation, C5CylinderMatrixMethod, C6MonteCarloReplayCylinder,
 )
 from dmipy_fit.signal_models.gaussian_models import G1Ball, G2Zeppelin, G3TemporalZeppelin
 
@@ -217,8 +221,185 @@ def test_cylinder_angular_exponent_matches_response(encoding):
 
 
 def test_isotropic_band_is_exact_and_unknown_oriented_band_names_the_model():
+    class OtherOrientedModel(C1Stick):
+        pass
+
     ball = ModelSubstrate(G1Ball(), m0=1., lambda_iso=3e-9)
     assert ball.angular_band(_seq()) == (0, 0.)
-    cylinder = ModelSubstrate(C5CylinderMatrixMethod(), m0=1., lambda_par=1.7e-9, diameter=2e-6)
-    with pytest.raises(ValueError, match="C5CylinderMatrixMethod.*angular band"):
-        cylinder.angular_band(_seq())
+    other = ModelSubstrate(OtherOrientedModel(), m0=1., lambda_par=1.7e-9)
+    with pytest.raises(ValueError, match="OtherOrientedModel.*angular band"):
+        other.angular_band(_seq())
+
+
+def _restricted_form(kind, diffusivity, radius):
+    diameter = 2 * radius
+    params = dict(m0=1., diameter=diameter, lambda_par=diffusivity)
+    model: C2CylinderStejskalTannerApproximation | C3CylinderCallaghanApproximation | C5CylinderMatrixMethod
+    if kind == "C2":
+        model = C2CylinderStejskalTannerApproximation()
+    elif kind == "C3":
+        model = C3CylinderCallaghanApproximation(
+            diffusion_perpendicular=diffusivity, number_of_roots=4, number_of_functions=4)
+    else:
+        assert kind == "C5"
+        model = C5CylinderMatrixMethod(diffusion_perpendicular=diffusivity, n_modes=2)
+    return ModelSubstrate(model, **params)
+
+
+def _legendre_rule(order, max_degree):
+    """Refine the GL nodes and weights in extended precision for small tails."""
+    from scipy.special import roots_legendre
+
+    nodes = roots_legendre(order)[0].astype(np.longdouble)
+    nodes = nodes[order // 2:]
+    for _ in range(3):
+        P = np.polynomial.legendre.legvander(nodes, order)
+        deriv = order * (P[:, -2] - nodes * P[:, -1]) / (1 - nodes ** 2)
+        nodes -= P[:, -1] / deriv
+    P = np.polynomial.legendre.legvander(nodes, order)
+    deriv = order * (P[:, -2] - nodes * P[:, -1]) / (1 - nodes ** 2)
+    weights = 4 / ((1 - nodes ** 2) * deriv ** 2)
+    degrees = np.arange(0, max_degree + 1, 2)
+    transform = P[:, degrees].T * (2 * degrees[:, None] + 1) * weights / 2
+    return nodes, transform
+
+
+def _restricted_legendre_coefficients(form, seq, order):
+    from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+
+    scheme = AcquisitionScheme(seq, require_b0=False)
+    nodes, transform = _legendre_rule(order, 144)
+    values = np.stack([form.model(scheme, mu=[angle, 0.], **form.params)
+                       for angle in np.arccos(nodes).astype(float)])
+    return transform @ values
+
+
+@pytest.mark.parametrize("kind", ["C2", "C3", "C5"])
+@pytest.mark.parametrize("diffusivity", DIFFUSIVITY_SCALING * np.array([0.1, 1.7, 3.]))
+@pytest.mark.parametrize("radius", [0.5e-6, 2.5e-6, 5e-6])
+def test_restricted_band_covers_converged_legendre_tail(kind, diffusivity, radius):
+    form = _restricted_form(kind, diffusivity, radius)
+    b = 1e9 * np.array([0, .01, .1, 1, 4, 10, 20, 40])
+    # The long separation keeps the Callaghan argument away from the
+    # quotient poles at every radius in this sweep. A separate test checks
+    # that the unsupported short-separation rows are refused.
+    Delta = .02 * (radius / .5e-6) ** 2 if kind == "C3" else .015
+    n_t = 2000 if kind == "C3" else 200
+    seq = sequences.pgse(
+        np.tile([0., 0., 1.], (b.size, 1)), .005, Delta, bvalues=b,
+        TE=Delta + .01, n_t=n_t, slew_rate=np.inf)
+    coarse = _restricted_legendre_coefficients(form, seq, 160)
+    fine = _restricted_legendre_coefficients(form, seq, 192)
+    for row in range(1, b.size):
+        single = sequences.pgse([[0., 0., 1.]], .005, Delta, bvalues=[b[row]],
+                                TE=Delta + .01, n_t=n_t, slew_rate=np.inf)
+        degree, eps = form.angular_band(single)
+        assert degree % 2 == 0 and eps >= 1e-12
+        if kind != "C5":
+            assert eps == 1e-12
+        assert degree < 144
+        tail = np.cumsum(np.abs(fine[:0:-1, row]))[::-1]
+        # Bound sensitivity of the summed tail to changing the rule by the
+        # l1 difference in coefficients beyond the claimed order.
+        diff = np.abs(fine[degree // 2 + 1:, row] - coarse[degree // 2 + 1:, row]).sum()
+        assert diff <= eps / 4
+        assert tail[degree // 2] + diff <= eps
+        needed = 2 * int(np.flatnonzero(tail <= eps)[0])
+        assert degree <= 2 * needed, (kind, b[row], degree, needed)
+
+
+@pytest.mark.parametrize("kind", ["C2", "C3", "C5"])
+def test_watson_phantom_matches_the_distributed_cylinder(kind):
+    from dmipy_analytic.harmonics import cart2sphere
+    from dmipy_fit.core.acquisition_scheme import PGSEAcquisitionScheme
+    from dmipy_fit.distributions.distribute_models import SD1WatsonDistributed
+    from dmipy_fit.distributions.distributions import kappa2odi
+
+    form = _restricted_form(kind, 1.7e-9, 0.5e-6)
+    seq = sequences.pgse([[0., 0., 1.], [1., 0., 0.]], .005, .015,
+                         bvalues=[1e9, 1e9], TE=.025, n_t=200, slew_rate=np.inf)
+    mu = np.array([1., 2., 3.]) / np.sqrt(14.)
+    kappa = 2.
+    ph = Phantom.compose(
+        _grid(), fractions={form: np.ones((1, 1, 1))},
+        orientation=Watson(mu=mu.reshape(1, 1, 1, 3), kappa=np.full((1, 1, 1), kappa), lmax=12))
+    wd = SD1WatsonDistributed([form.model])
+    params = {name: form.params[key] for name in wd.parameter_names
+              for key in form.params if name == f"{type(form.model).__name__}_1_{key}"}
+    params.update(SD1Watson_1_mu=cart2sphere(mu)[1:], SD1Watson_1_odi=kappa2odi(kappa))
+    enc = seq.encoding
+    scheme = PGSEAcquisitionScheme(enc.bvalues, enc.gradient_directions, enc.qvalues,
+                                   enc.gradient_strengths, enc.delta, enc.Delta, enc.TE,
+                                   min_b_shell_distance=50e6, b0_threshold=50e6, require_b0=False)
+    expected = wd(scheme, **params)
+    npt.assert_allclose(ph.replay(seq)[0, 0, 0], np.asarray(expected).reshape(-1), atol=5e-4, rtol=0.)
+
+
+def test_uncertifiable_cylinder_bands_name_the_forward_limitation():
+    seq = sequences.pgse([[0., 0., 1.]], .005, .015, bvalues=[40e9], TE=.025, slew_rate=np.inf)
+    with pytest.raises(ValueError, match="Callaghan resonance"):
+        _restricted_form("C3", 1.7e-9, 5e-6).angular_band(seq)
+    capped = ModelSubstrate(CC2CappedCylinderStejskalTannerApproximation(),
+                            m0=1., diameter=2e-6, length=2e-6, lambda_par=1.7e-9)
+    with pytest.raises(ValueError, match="CC2CappedCylinderStejskalTannerApproximation.*1 - cos"):
+        capped.angular_band(seq)
+    # For x encoding, theta=0 is exactly transverse. An arbitrarily small
+    # nonzero theta makes the slab evaluate its cancellation-prone formula.
+    x_seq = sequences.pgse([[1., 0., 0.]], .005, .015, bvalues=[1e9], TE=.025, slew_rate=np.inf)
+    assert capped.response(x_seq)[0] > .9
+    assert capped.response(x_seq, so3.rotation_of([1e-10, 1e-4, 1.]))[0] == 0.
+    # Here the slab's ground-mode denominator underflows, so its update
+    # is dropped even though the entire q interval is below the first pole.
+    callaghan = ModelSubstrate(CC3CappedCylinderCallaghanApproximation(),
+                               m0=1., diameter=1e-6, length=1e-6, lambda_par=1.7e-9)
+    y_seq = sequences.pgse([[0., 1., 0.]], .005, .015, bvalues=[1e9], TE=.025, slew_rate=np.inf)
+    with pytest.raises(ValueError, match="CC3CappedCylinderCallaghanApproximation.*ground mode"):
+        callaghan.angular_band(y_seq)
+    assert callaghan.response(y_seq, so3.rotation_of([1., 0., 0.]))[0].real > .9
+    assert abs(callaghan.response(y_seq, so3.rotation_of([1., 1e-100, 0.]))[0]) < 1e-12
+
+
+def test_matrix_band_follows_the_projected_waveform_and_certifies_the_split():
+    from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+
+    t = np.linspace(0.1, 1., 80)
+    lobe = np.column_stack((0.3 * t ** 2, np.zeros_like(t), 0.3 * t))
+    zero = np.zeros(3)
+    G = np.vstack((zero, lobe, -lobe[::-1], zero))[None, :, :]
+    scheme = AcquisitionScheme.from_waveform(G, 1e-4, [[0., 0., 1.]])
+    seq = scheme.sequence
+    form = _restricted_form("C5", 1.7e-9, 5e-6)
+    degree, eps = form.angular_band(seq)
+    coeffs = _restricted_legendre_coefficients(form, seq, 160)
+    assert 0 < degree < 144
+    assert np.abs(coeffs[degree // 2 + 1:]).sum() <= eps
+    with pytest.raises(ValueError, match="C2CylinderStejskalTannerApproximation requires qvalues"):
+        _restricted_form("C2", 1.7e-9, 5e-6).angular_band(seq)
+
+    # Reordering one lobe keeps the waveform balanced while losing the
+    # real-echo sign proof. A small version is covered by the phase bound.
+    G = np.vstack((zero, lobe, -lobe, zero))[None, :, :]
+    asymmetric = AcquisitionScheme.from_waveform(G, 1e-4, [[0., 0., 1.]]).sequence
+    with pytest.raises(ValueError, match="cannot certify the sign"):
+        form.angular_band(asymmetric)
+    weak = AcquisitionScheme.from_waveform(G / 20, 1e-4, [[0., 0., 1.]]).sequence
+    degree, eps = form.angular_band(weak)
+    coeffs = _restricted_legendre_coefficients(form, weak, 160)
+    assert np.abs(coeffs[degree // 2 + 1:]).sum() <= eps
+
+
+def test_pack_based_cylinder_and_wrappers_direct_replay_to_the_pack():
+    from dmipy_replay import ReplayPack
+    from dmipy_fit.signal_models.attenuation import OccupancyGatedModel
+    from dmipy_fit.signal_models.plane_models import P6MonteCarloReplayPlane
+    from dmipy_fit.signal_models.replay_models import MonteCarloReplay
+
+    for model, params in (
+        (C6MonteCarloReplayCylinder(), dict(diameter=2e-6)),
+        (P6MonteCarloReplayPlane(), dict(diameter=2e-6)),
+        (MonteCarloReplay(ReplayPack({}, {})), {}),
+        (OccupancyGatedModel(G1Ball()), dict(lambda_iso=1.7e-9)),
+    ):
+        form = ModelSubstrate(model, m0=1., **params)
+        with pytest.raises(ValueError, match="pack itself in the phantom"):
+            form.angular_band(_seq())
