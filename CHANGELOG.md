@@ -5,7 +5,9 @@
 - **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
   reader selects the full rotational average for eligible sphere packs, conditional axial diffusion
   for eligible cylinders, the axial orbit average, or its naive read. The model uses all stored
-  bands (`tol=None`) and passes through transverse surface relaxivity. The full rotational average
+  bands (`tol=None`) and passes through transverse surface relaxivity.
+  The amplitude of the echo's RF pathway (1/2 for a stimulated echo) is left out, as in every other
+  compartment. The full rotational average
   is pose-independent to roundoff. Exactly transverse encodings can switch a cylinder with declared
   axial diffusion to the axial orbit, following the reader's rule. `last_estimator` and
   `last_estimator_reason` describe the read, including the plain mean in dmipy-replay 0.3.4.

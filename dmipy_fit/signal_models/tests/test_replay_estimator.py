@@ -282,3 +282,30 @@ def test_auto_on_a_windowed_pack_matches_the_readers_default_read():
         npt.assert_allclose(got, np.asarray(ref), atol=ATOL)
         if hasattr(ref, "estimator"):
             assert m.last_estimator == ref.estimator
+
+
+@pytest.mark.parametrize("estimator", ["auto", "naive"])
+def test_a_stimulated_echo_starts_at_one_as_every_other_compartment(sphere, estimator):
+    """The pathway amplitude (1/2) is common to all compartments and left out by all of them; with it in one of them
+    alone, a mixed fit would shift its volume fractions."""
+    from dmipy_replay import sequences
+    from dmipy_fit.signal_models.gaussian_models import G1Ball
+
+    sequence = sequences.pgste([[1, 0, 0]] * 3, 5e-3, 30e-3, bvalues=[0.0, 1e9, 2e9])
+    scheme = AcquisitionScheme.from_sequence(sequence)
+    signal = MonteCarloReplay(sphere, estimator=estimator, allow_uncertified=True)(scheme, mu=[0.0, 0.0])
+    npt.assert_allclose(signal[0], 1.0, atol=ATOL)
+    npt.assert_allclose(signal[0], G1Ball(lambda_iso=D0)(scheme)[0], atol=ATOL)
+    reader = _read(sphere, scheme, orientation=(0.0, 0.0, 1.0), estimator="naive" if estimator == "naive" else None)
+    npt.assert_allclose(signal, 2 * np.asarray(reader), atol=ATOL)
+
+
+def test_a_protocol_divides_each_sequence_by_its_own_amplitude(sphere):
+    from dmipy_replay import sequences
+    from dmipy_replay.acquisition.scanner_sequence import Protocol
+
+    spin = sequences.pgse([[1, 0, 0]] * 2, 5e-3, 20e-3, bvalues=[0.0, 1e9], TE=40e-3)
+    stimulated = sequences.pgste([[1, 0, 0]] * 2, 5e-3, 30e-3, bvalues=[0.0, 1e9])
+    scheme = AcquisitionScheme.from_sequence(Protocol([spin, stimulated]))
+    signal = MonteCarloReplay(sphere, allow_uncertified=True)(scheme, mu=[0.0, 0.0])
+    npt.assert_allclose(signal[[0, 2]], 1.0, atol=ATOL)

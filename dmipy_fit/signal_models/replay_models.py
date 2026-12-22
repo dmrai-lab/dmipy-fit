@@ -32,7 +32,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     the axial orbit at an exactly transverse encoding. Those two estimates can
     differ for a finite set of walkers, so the switch can be discontinuous in ``mu``.
 
-    The reader supplies the RF pathway amplitude and its transverse gate.
+    The reader supplies the transverse gate. Its amplitude of the echo's RF pathway
+    (1/2 for a stimulated echo) is divided out: every compartment of this package
+    leaves that common factor out, so volume fractions keep their meaning.
     A custom ``coherence_gate`` (one value per
     sample on the scheme's shared grid, with its last sample at readout) that
     overrides the reader's gate or uses a multi-sequence shared grid selects
@@ -42,8 +44,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     tissue and scanner terms and the reader's pose distributions are outside
     its interface.
 
-    ``estimator="naive"`` takes the fast compiled walker mean, with unit pathway
-    amplitude, no voxel or dither correction, and an all-transverse gate unless
+    ``estimator="naive"`` takes the fast compiled walker mean, with no voxel or dither correction, and an all-transverse gate unless
     overridden. :attr:`last_estimator` and :attr:`last_estimator_reason` describe
     the completed read, with a tuple of estimator names for multi-sequence
     reader results that report them. :meth:`resolve_estimator` reports the same choice without
@@ -137,12 +138,17 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
                 return sequence, orientation, "unbalanced encoding without a voxel declaration; the compiled substrate mean"
         return sequence, orientation, None
 
-    def _reader_replay(self, sequence, orientation, rho):
+    def _reader_replay(self, scheme, orientation, rho):
+        from dmipy_replay.acquisition.epg import pathway_weight
         from dmipy_replay.spec.tissue import Tissue
 
         tissue = Tissue(rho2=rho) if rho else None
-        signal = self.pack.replay(sequence, orientation=orientation, tissue=tissue, tol=None)
+        signal = self.pack.replay(scheme.sequence, orientation=orientation, tissue=tissue, tol=None)
         name = getattr(signal, "estimator", None)
+        amplitude = np.empty(len(signal))
+        for sequence, rows in zip(scheme.protocol, scheme.protocol.rows):
+            amplitude[rows] = pathway_weight(sequence)
+        signal = np.asarray(signal) / amplitude
         if name is None:
             return signal, "naive", "the installed dmipy-replay has no symmetry estimator; its plain walker mean"
         return signal, name, f"the reader selected {name!r} with every stored band"
@@ -160,7 +166,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         sequence, orientation, reason = self._read_options(acquisition_scheme, mu, coherence_gate)
         if reason is not None:
             return "naive", reason
-        _, name, reason = self._reader_replay(sequence, orientation, rho)
+        _, name, reason = self._reader_replay(acquisition_scheme, orientation, rho)
         return name, reason
 
     def _compiled_signal(self, scheme, orientation, rho, gate):
@@ -185,7 +191,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         gate = kwargs.get("coherence_gate")
         sequence, orientation, reason = self._read_options(acquisition_scheme, mu, gate)
         if reason is None:
-            signal, name, reason = self._reader_replay(sequence, orientation, rho)
+            signal, name, reason = self._reader_replay(acquisition_scheme, orientation, rho)
         else:
             signal = self._compiled_signal(acquisition_scheme, orientation, rho, gate)
             name = "naive"
