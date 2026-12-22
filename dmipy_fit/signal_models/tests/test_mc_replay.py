@@ -176,27 +176,21 @@ def test_sphere_diameter_fit_recovers(dense_sphere_ds):
     npt.assert_allclose(d, 7e-6, atol=1.0e-6)
 
 
-def _reader_checks_certificate():
-    import inspect
-    from dmipy_replay.replay.replay import read_rpk as reader
-    return "allow_uncertified" in inspect.signature(reader).parameters
-
-
-def test_an_uncertified_pack_is_refused_by_default(dataset):
-    """A pack built here states no certificate: a reader that checks certificates (dmipy-replay 0.3 on) refuses it
-    unless the caller opts in, through every entry point."""
-    if not _reader_checks_certificate():
-        pytest.skip("this dmipy-replay (0.2 line) has no certificate check and no allow_uncertified keyword")
-    import glob, os
-    mc_replay._FAMILY_CACHE.clear()
-    path = sorted(glob.glob(os.path.join(dataset, "**", "sphere", "*.rpk"), recursive=True))[0]
+def test_an_uncertified_pack_is_refused_by_default(tmp_path):
+    """A pack with its fidelity certificate removed requires opt-in at each entry point."""
+    pack = build_public_pack("sphere", 6e-6, D0)
+    metadata = dict(pack.meta)
+    metadata.pop("fidelity", None)
+    path = tmp_path / "canonical" / f"D0-{D0*1e9:.2f}e-9" / "sphere" / "d06.00um.rpk"
+    path.parent.mkdir(parents=True)
+    write_rpk(str(path), dict(pack.arrays), metadata)
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         mc_replay.read_rpk(path)
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)       # lazy: refused on first read
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=str(tmp_path))       # lazy: refused on first read
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         fam.packs[0]
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
-        sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)(_scheme(), diameter=7e-6)
+        sphere_models.S6MonteCarloReplaySphere(dataset_dir=str(tmp_path))(_scheme(), diameter=7e-6)
     from dmipy_fit.signal_models.replay_models import MonteCarloReplay
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         MonteCarloReplay(path)

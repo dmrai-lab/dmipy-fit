@@ -1,11 +1,4 @@
-"""``MonteCarloReplay``'s estimator: ``"auto"`` takes the reader's own default read, ``"naive"`` the plain walker
-mean, and the model states which it used.
-
-The assertions are written against the READER's own reads, so they hold on a reader with the symmetry read
-(dmipy-replay with ``replay.orbit``: ``auto`` is its axial-orbit read on an axial pack) and on one without
-(dmipy-replay 0.3.4: the plain mean is its only read, and ``auto`` says so). Where the reader refuses a read
-altogether (an unbalanced encoding without a declared voxel), the model is held to its own ``naive`` read.
-"""
+"""Parity with the installed reader at one pose, using all stored bands."""
 import inspect
 
 import numpy as np
@@ -26,14 +19,6 @@ def _reader_takes_estimator():
     return "estimator" in inspect.signature(ReplayPack.replay).parameters
 
 
-def _reader_has_symmetry_read():
-    try:
-        from dmipy_replay.replay import orbit  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
 def _read(pack, scheme, *, orientation=None, tissue=None, estimator=None):
     """The reader's read of the scheme, pinning ``estimator`` where the reader takes one (a reader without the
     keyword has only the plain mean, which is what ``estimator="naive"`` names)."""
@@ -48,6 +33,12 @@ def _read(pack, scheme, *, orientation=None, tissue=None, estimator=None):
 @pytest.fixture(scope="module")
 def cylinder():
     return build_public_pack("cylinder", 6e-6, D0, n_walkers=600, seed=3, K=32, blt_temporal_K=16)
+
+
+@pytest.fixture(scope="module")
+def axial_cylinder():
+    return build_public_pack("cylinder", 6e-6, D0, n_walkers=600, seed=3, K=32, blt_temporal_K=16,
+                             axial_diffusion=True)
 
 
 @pytest.fixture(scope="module")
@@ -96,55 +87,101 @@ def test_naive_is_the_plain_walker_mean(cylinder):
         assert m.last_estimator == "naive"
 
 
-def test_auto_matches_the_readers_default_read(cylinder):
-    """The model's default against the reader's default, exactly, at several poses — the interop contract."""
+def _assert_same_bits(got, ref):
+    expected = np.asarray(ref)
+    assert got.dtype == expected.dtype == np.float64
+    npt.assert_array_equal(got.view(np.uint64), expected.view(np.uint64))
+
+
+def _assert_estimator(model, ref, expected):
+    if _reader_takes_estimator():
+        assert ref.estimator == expected
+        assert model.last_estimator == expected
+    else:
+        assert model.last_estimator == "naive"
+        assert "no symmetry estimator" in model.last_estimator_reason
+
+
+@pytest.mark.parametrize(("pack_name", "expected"), [
+    ("sphere", "full-orbit"), ("axial_cylinder", "axial"), ("cylinder", "axial-orbit"),
+])
+def test_auto_matches_the_readers_default_read_at_three_poses(request, pack_name, expected):
+    pack = request.getfixturevalue(pack_name)
     sch = _scheme()
-    m = MonteCarloReplay(cylinder)
+    m = MonteCarloReplay(pack)
+    signals = []
     for mu in ([0.0, 0.0], [np.pi / 2, 0.0], [0.7, 1.3]):
         got = m(sch, mu=mu)
-        ref = _read(cylinder, sch, orientation=_axis_lab(mu))
-        npt.assert_allclose(got, np.asarray(ref), atol=ATOL)
-        if hasattr(ref, "estimator"):
-            assert m.last_estimator == ref.estimator
-        else:
-            assert m.last_estimator == "naive"
+        ref = _read(pack, sch, orientation=_axis_lab(mu))
+        _assert_same_bits(got, ref)
+        _assert_estimator(m, ref, expected)
+        signals.append(got)
+    if expected == "full-orbit" and _reader_takes_estimator():
+        # Rotating G before the reader recovers its scalar time profile introduces float64 roundoff.
+        npt.assert_allclose(signals, np.broadcast_to(signals[0], (3, sch.number_of_measurements)),
+                            rtol=0, atol=8 * np.finfo(np.float64).eps)
 
 
-def test_auto_with_surface_relaxivity_matches_the_readers_default_read(cylinder):
+@pytest.mark.parametrize(("pack_name", "expected"), [("sphere", "full-orbit"), ("axial_cylinder", "axial")])
+def test_auto_with_surface_relaxivity_matches_the_readers_default_read(request, pack_name, expected):
     from dmipy_replay.spec.tissue import Tissue
+
+    pack = request.getfixturevalue(pack_name)
     sch = _scheme()
+    mu = [0.7, 1.3]
     rho = 2e-5
-    m = MonteCarloReplay(cylinder)
-    got = m(sch, mu=[0.0, 0.0], surface_relaxivity=rho)
-    ref = _read(cylinder, sch, tissue=Tissue(rho2=rho))
-    npt.assert_allclose(got, np.asarray(ref), atol=5e-6)
-    assert got[0] < 1.0                                   # the surface term decays b0 too
-    if hasattr(ref, "estimator"):
-        assert m.last_estimator == ref.estimator
+    m = MonteCarloReplay(pack)
+    got = m(sch, mu=mu, surface_relaxivity=rho)
+    ref = _read(pack, sch, orientation=_axis_lab(mu), tissue=Tissue(rho2=rho))
+    _assert_same_bits(got, ref)
+    _assert_estimator(m, ref, expected)
+    assert got[0] < 1.0  # Surface contact attenuates b=0, too.
 
 
 def test_auto_on_a_pack_without_declared_symmetry_stays_naive(plane):
-    """No declared symmetry, no orientation average: auto is the plain mean and says so."""
     sch = _scheme()
+    mu = [0.0, 0.0]
     m = MonteCarloReplay(plane)
-    got = m(sch, mu=[0.0, 0.0])
-    npt.assert_allclose(got, MonteCarloReplay(plane, estimator="naive")(sch, mu=[0.0, 0.0]), atol=ATOL)
-    npt.assert_allclose(got, np.asarray(_read(plane, sch)), atol=ATOL)
-    assert m.last_estimator == "naive"
-    if _reader_has_symmetry_read():
-        assert "symmetry" in m.last_estimator_reason
+    got = m(sch, mu=mu)
+    ref = _read(plane, sch, orientation=_axis_lab(mu))
+    _assert_same_bits(got, ref)
+    _assert_estimator(m, ref, "naive")
 
 
-def test_auto_on_a_full_symmetry_pack_states_the_plain_mean(sphere):
-    """A full-symmetry pack: the reader's default there is its full-orbit read, which this model does not
-    implement, so auto falls back to the plain mean and says so (never silently)."""
-    sch = _scheme()
+def test_a_sphere_with_noncollinear_encoding_uses_the_readers_naive_replay(sphere):
+    sch = AcquisitionScheme.from_btensor_pte([0.0, 1e9], (0, 0, 1), 40e-3)
+    mu = [0.7, 1.3]
     m = MonteCarloReplay(sphere)
-    got = m(sch, mu=[0.0, 0.0])
-    npt.assert_allclose(got, MonteCarloReplay(sphere, estimator="naive")(sch, mu=[0.0, 0.0]), atol=ATOL)
-    assert m.last_estimator == "naive"
-    if _reader_has_symmetry_read():
-        assert "full rotational symmetry" in m.last_estimator_reason
+    got = m(sch, mu=mu)
+    ref = _read(sphere, sch, orientation=_axis_lab(mu))
+    _assert_same_bits(got, ref)
+    _assert_estimator(m, ref, "naive")
+
+
+def test_a_declared_axial_pack_uses_the_orbit_for_exactly_transverse_gradients(axial_cylinder):
+    sch = AcquisitionScheme.from_pgse([0.0, 1e9], [[1, 0, 0], [1, 0, 0]], 10e-3, 30e-3)
+    mu = [0.0, 0.0]
+    m = MonteCarloReplay(axial_cylinder)
+    got = m(sch, mu=mu)
+    ref = _read(axial_cylinder, sch, orientation=_axis_lab(mu))
+    _assert_same_bits(got, ref)
+    _assert_estimator(m, ref, "axial-orbit")
+
+
+def test_a_custom_surface_gate_uses_the_compiled_mean(sphere):
+    sch = _scheme()
+    mu = [0.7, 1.3]
+    rho = 2e-5
+    gate = np.zeros(sch.sequence.n_t)
+    auto = MonteCarloReplay(sphere)
+    naive = MonteCarloReplay(sphere, estimator="naive")
+    for rate in (0.0, rho):
+        got = auto(sch, mu=mu, surface_relaxivity=rate, coherence_gate=gate)
+        _assert_same_bits(got, naive(sch, mu=mu, surface_relaxivity=rate, coherence_gate=gate))
+        assert auto.last_estimator == "naive"
+        assert "custom coherence gate" in auto.last_estimator_reason
+        assert auto.resolve_estimator(sch, mu, surface_relaxivity=rate, coherence_gate=gate) == (
+            auto.last_estimator, auto.last_estimator_reason)
 
 
 def test_auto_on_an_unbalanced_encoding_stays_naive(cylinder):
@@ -156,8 +193,7 @@ def test_auto_on_an_unbalanced_encoding_stays_naive(cylinder):
     got = m(sch, mu=[0.0, 0.0])
     npt.assert_allclose(got, MonteCarloReplay(cylinder, estimator="naive")(sch, mu=[0.0, 0.0]), atol=ATOL)
     assert m.last_estimator == "naive"
-    if _reader_has_symmetry_read():
-        assert "unbalanced" in m.last_estimator_reason
+    assert "unbalanced" in m.last_estimator_reason
 
 
 def test_the_orbit_term_poses_with_mu(cylinder):
@@ -172,10 +208,12 @@ def test_the_orbit_term_poses_with_mu(cylinder):
     assert not np.allclose(m(sch, mu=[0.0, 0.0]), m(sch, mu=[np.pi / 2, 0.0]))     # the pose matters
 
 
-def test_the_signal_is_smooth_in_mu_and_surface_relaxivity(cylinder):
+@pytest.mark.parametrize("pack_name", ["cylinder", "axial_cylinder", "sphere"])
+def test_the_signal_is_smooth_in_mu_and_surface_relaxivity(request, pack_name):
     """Gradients against finite differences: central differences at h and h/2 converge (O(h^2)), and the model's
     finite-difference gradient in mu agrees with the reader's own posed default read differentiated the same way —
     two independent evaluations of one smooth function."""
+    cylinder = request.getfixturevalue(pack_name)
     sch = _scheme()
     m = MonteCarloReplay(cylinder)
     mu0 = np.array([0.7, 1.3])
@@ -199,7 +237,7 @@ def test_the_signal_is_smooth_in_mu_and_surface_relaxivity(cylinder):
         (g_model_h, g_reader_h), (g_model_h2, g_reader_h2) = grads[1e-4], grads[5e-5]
         npt.assert_allclose(g_model_h2, g_model_h, atol=2e-4)     # O(h^2): the two steps agree
         npt.assert_allclose(g_reader_h2, g_reader_h, atol=2e-4)
-        if k == 0:
+        if k == 0 and pack_name != "sphere":
             assert np.any(np.abs(g_model_h) > 1e-3)                # the pose genuinely moves the signal
 
     rho0, hr = 2e-5, 1e-6

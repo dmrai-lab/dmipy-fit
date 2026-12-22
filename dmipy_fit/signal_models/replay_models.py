@@ -3,8 +3,7 @@
 The canonical families (``C6`` / ``S6`` / ``P6``) interpolate a *dataset* over diameter; this model cites ONE
 pack -- a CACTUS bundle, a mesh, a canonical pore at a fixed diameter -- and gives its replay as a compartment
 signal, so "fit a pack" is one line: the pack's own axis (its declared substrate frame, RPK.md 4.2) is the
-orientation parameter ``mu``, the acquisition is projected onto the pack's stored bands (dmipy-sim's compiled
-replay, window by window), and surface relaxivity is the pack's boundary-local-time replay knob.
+orientation parameter ``mu``, the acquisition is projected onto the pack's stored bands by dmipy-replay, and surface relaxivity is the pack's boundary-local-time replay knob.
 """
 import os
 
@@ -20,26 +19,36 @@ __all__ = ["MonteCarloReplay"]
 class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     """One replay pack as a compartment model, posed by ``mu``.
 
-    ``mu`` is the lab direction of the pack's own structural axis (column 3 of its ``substrate_frame``: the fibre
-    bundle, the cylinder axis); the acquisition is rotated into the pack's stored coordinates by
-    ``ReplayPack.pose_rotation``, exact by pose covariance, and compiled onto the pack's bands
-    (:class:`~dmipy_fit.data.mc_replay.PackCoefficients`). An isotropic pack (a sphere, a free walk) is the same at every
-    ``mu``. ``surface_relaxivity`` (m/s) is the pack's exact C2 replay knob, with the pack's walk diffusivity;
-    relaxation is a compartment ``eta`` model's business, as for every other compartment. ``coherence_gate`` is
-    the transverse gate on the acquisition's own grid (``(n_wf,)``, its last sample the readout), 1 over the
-    acquisition by default.
+    ``mu`` gives the lab direction of the pack's structural axis as angles in radians.
+    ``surface_relaxivity`` (m/s) uses the boundary-local-time channel at the pack's
+    walk diffusivity. Bulk relaxation belongs in the model's relaxation factors.
 
-    **Estimator.** ``estimator="auto"`` (the default) reads the pack the way the reader's own default read does:
-    where the reader's rules (:mod:`dmipy_replay.replay.orbit`) allow its axial-orbit read — the pack declares axial
-    symmetry, the encoding is balanced, the pack carries no subtractive dither, and the read carries no active
-    varying field — each walker's term becomes ``exp(i phi_parallel) * J0(|phi_perp|)`` instead of the plain
-    ``exp(i phi)``, the same expectation with the orbit's variance integrated out. The rules and the kernel are the
-    reader's own functions, never a copy. Where they do not allow it, or where the reader's default is a read this
-    model does not implement (its axial-diffusion closed form, the full-symmetry orbit), ``auto`` falls back to the
-    plain walker mean and says so. ``estimator="naive"`` is always the plain walker mean, the reader's
-    ``estimator="naive"``. What a call used is stated in :attr:`last_estimator` and :attr:`last_estimator_reason`
-    (:meth:`resolve_estimator` answers before the call). A reader without the symmetry read (dmipy-replay 0.3.4)
-    has only the plain mean, and ``auto`` says so.
+    ``estimator="auto"`` calls the reader's scalar replay at that pose with every
+    stored band (``tol=None``). Use the same setting when comparing to a direct
+    reader call. The reader chooses the full rotational average,
+    axial orbit, conditional axial diffusion or its naive read. A full rotational
+    average is independent of ``mu`` to floating-point precision. For a pack that
+    declares axial diffusion, the reader can switch between axial diffusion and
+    the axial orbit at an exactly transverse encoding. Those two estimates can
+    differ for a finite set of walkers, so the switch can be discontinuous in ``mu``.
+
+    The reader supplies the RF pathway amplitude and its transverse gate.
+    A custom ``coherence_gate`` (one value per
+    sample on the scheme's shared grid, with its last sample at readout) that
+    overrides the reader's gate or uses a multi-sequence shared grid selects
+    the compiled walker mean. An unbalanced
+    encoding without a voxel declaration also uses the compiled, substrate-only
+    mean. The model exposes one pose and transverse surface relaxivity. Other
+    tissue and scanner terms and the reader's pose distributions are outside
+    its interface.
+
+    ``estimator="naive"`` takes the fast compiled walker mean, with unit pathway
+    amplitude, no voxel or dither correction, and an all-transverse gate unless
+    overridden. :attr:`last_estimator` and :attr:`last_estimator_reason` describe
+    the completed read, with a tuple of estimator names for multi-sequence
+    reader results that report them. :meth:`resolve_estimator` reports the same choice without
+    changing those attributes. An older reader such as dmipy-replay 0.3.4
+    reports ``"naive"`` because it has no automatic symmetry estimator.
 
     Parameters
     ----------
@@ -48,8 +57,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     allow_uncertified : bool         when ``pack`` is a path: pass True only for a pack you built yourself (e.g. with
                                      dmipy-sim) that states no certificate; a reader from dmipy-replay 0.3 on refuses
                                      such a pack by default (``dmipy_fit.data.mc_replay.read_rpk``). Default False.
-    estimator : {"auto", "naive"}    "auto" (default): the reader's own default read where this model implements it,
-                                     else the plain walker mean, stated. "naive": always the plain walker mean.
+    estimator : {"auto", "naive"}    Use the reader's estimator or the fast compiled mean.
     """
     _citations = {
         'definition': [
@@ -86,9 +94,8 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         self.mu = mu
         self.estimator = estimator
         self._coeffs = None
-        self._decided = {}                     # id(scheme) -> (scheme, name, axis, reason, axial_provenance)
-        self.last_estimator = None             # what the last call used ...
-        self.last_estimator_reason = None      # ... and why
+        self.last_estimator = None
+        self.last_estimator_reason = None
 
     @property
     def diffusivity(self):
@@ -103,102 +110,62 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
             self._coeffs = PackCoefficients(self.pack)
         return self._coeffs
 
-    def _stored_gradient(self, acquisition_scheme, mu):
-        """The lab waveform in the pack's stored coordinates at pose ``mu``: ``G_lab @ R`` with ``R`` the pack's
-        pose rotation (stored -> lab), exact by pose covariance."""
-        G = getattr(acquisition_scheme, '_G', None)
-        if G is None:
-            raise ValueError("MonteCarloReplay needs a waveform-first AcquisitionScheme "
-                             "(build with AcquisitionScheme.from_pgse/from_waveform) -- no ._G on this scheme.")
-        R = self.pack.pose_rotation(utils.unitsphere2cart_1d(np.asarray(mu, float)))     # stored -> lab
-        return np.asarray(G, np.float64) @ R                                              # lab -> stored coordinates
-
-    def resolve_estimator(self, acquisition_scheme, mu):
-        """The estimator a call at ``mu`` on this scheme uses, and why: ``(name, reason)`` — the same decision
-        :meth:`__call__` makes and records in :attr:`last_estimator` / :attr:`last_estimator_reason`."""
-        name, _, reason = self._decision(acquisition_scheme, self._stored_gradient(acquisition_scheme, mu))
-        return name, reason
-
-    def _scheme_decision(self, acquisition_scheme):
-        """The scheme-level part of the estimator decision, evaluated once per scheme and cached: ``(name, axis,
-        reason, axial_provenance)``. ``axis`` is the declared axis in the stored frame (None unless the axial-orbit
-        read applies); ``axial_provenance`` whether the pack declares the reader's axial-diffusion closed form,
-        whose preferring rule is pose-dependent and checked per call in :meth:`_decision`."""
-        hit = self._decided.get(id(acquisition_scheme))
-        if hit is not None and hit[0] is acquisition_scheme:
-            return hit[1:]
-        decision = self._decide(acquisition_scheme)
-        self._decided[id(acquisition_scheme)] = (acquisition_scheme,) + decision
-        return decision
-
-    def _decide(self, acquisition_scheme):
-        """The reader's own rules for its automatic read, taken from its functions (:mod:`dmipy_replay.replay.orbit`,
-        :mod:`dmipy_replay.replay.host_dither`, the sequence's ``unbalanced``), restricted to the reads this model
-        implements. Any refusal falls back to the plain walker mean with the refusal as the reason, as the reader's
-        own automatic read does."""
-        if self.estimator == "naive":
-            return ("naive", None,
-                    "estimator='naive': the plain walker mean, the reader's estimator=\"naive\"", False)
-        try:
-            from dmipy_replay.replay import host_dither, orbit
-        except ImportError:
-            return ("naive", None,
-                    "estimator='auto': the installed dmipy-replay carries no symmetry read (its replay takes no "
-                    "estimator), so the plain walker mean is its only read", False)
-        try:
-            sym = orbit.symmetry(self.pack)
-            if sym is None:
-                raise ValueError("the pack declares no rotational symmetry (the reader's symmetry() is None), so no "
-                                 "orientation average is allowed")
-            if sym[0] != "axial":
-                raise ValueError("the pack declares full rotational symmetry, and this model implements the reader's "
-                                 "axial orbit read only")
-            if host_dither.has_dither(self.pack.meta):
-                raise ValueError("the pack carries subtractive dither, which the reader's orbit average refuses")
-            seq = getattr(acquisition_scheme, "sequence", None)
-            unbalanced = getattr(seq, "unbalanced", None)
-            if unbalanced is None:
-                raise ValueError("the scheme holds no single ScannerSequence to judge the encoding's balance from")
-            if unbalanced:
-                raise ValueError("the encoding is unbalanced, and the reader refuses the orbit average there (an "
-                                 "unbalanced encoding retains phase from the substrate's position)")
-            # the reader's one field-scope gate: served when the read carries no active field term. This model has
-            # no tissue / scanner / chi input, so no read it makes carries one; the gate is still the reader's, run
-            # once per scheme.
-            orbit.check_field_scope(self.pack, seq, compartment=None, what="MonteCarloReplay")
-        except ValueError as exc:
-            return "naive", None, f"estimator='auto': {exc}; the plain walker mean", False
-        axis = np.asarray(orbit.read_axis(self.pack, sym[1]), np.float64)
-        provenance = (self.pack.meta.get("provenance") or {}).get("axial_diffusion") is not None
-        reason = (f"estimator='auto': declared axial symmetry about {tuple(float(x) for x in axis)} in the stored "
-                  "frame, a balanced encoding, no subtractive dither and no active field term (the reader's rules), "
-                  "so the reader's axial orbit read: per walker exp(i phi_parallel) * J0(|phi_perp|)")
-        return "axial-orbit", axis, reason, provenance
-
-    def _decision(self, acquisition_scheme, G_stored):
-        """The estimator this call uses: the scheme-level decision, plus the reader's pose-dependent rule — its
-        automatic read prefers the axial-diffusion closed form where the pack declares it, the stored axis is
-        parallel to z and the stored gradient has a z component. That closed form is not implemented here, so the
-        call falls back to the plain walker mean and says so."""
-        name, axis, reason, provenance = self._scheme_decision(acquisition_scheme)
-        if name == "axial-orbit" and provenance:
-            if (np.allclose(np.abs(axis), [0.0, 0.0, 1.0], rtol=0.0, atol=1e-12)
-                    and np.any(G_stored[..., 2])):
-                return ("naive", None,
-                        "estimator='auto': the pack declares the reader's axial-diffusion closed form and this "
-                        "pose's stored gradient has a z component, so the reader's default here is that closed "
-                        "form, which this model does not implement; the plain walker mean")
-        return name, axis, reason
-
-    def __call__(self, acquisition_scheme, **kwargs):
-        mu = kwargs.get('mu', self.mu)
+    def _read_options(self, scheme, mu, gate):
         if mu is None:
             raise ValueError("MonteCarloReplay needs mu, the lab direction of the pack's axis")
+        sequence = getattr(scheme, "sequence", None)
+        if sequence is None:
+            raise ValueError("MonteCarloReplay needs a waveform-first AcquisitionScheme "
+                             "(build with AcquisitionScheme.from_pgse/from_waveform)")
+        orientation = tuple(utils.unitsphere2cart_1d(np.asarray(mu, np.float64)))
+        if self.estimator == "naive":
+            return sequence, orientation, "estimator='naive': the compiled walker mean"
+
+        if gate is not None:
+            from dmipy_replay.acquisition.scanner_sequence import Protocol
+
+            if isinstance(sequence, Protocol):
+                return sequence, orientation, "a custom coherence gate on the shared grid uses the compiled walker mean"
+            reader_gate = sequence.chi_perp
+            if reader_gate is None:
+                reader_gate = np.ones(sequence.n_t)
+            if not np.array_equal(np.asarray(gate).reshape(-1), reader_gate):
+                return sequence, orientation, "a custom coherence gate overrides the reader's gate; the compiled walker mean"
+
+        for seq in scheme.protocol:
+            if seq.unbalanced and not seq.voxel_declared and seq.prescription is None:
+                return sequence, orientation, "unbalanced encoding without a voxel declaration; the compiled substrate mean"
+        return sequence, orientation, None
+
+    def _reader_replay(self, sequence, orientation, rho):
+        from dmipy_replay.spec.tissue import Tissue
+
+        tissue = Tissue(rho2=rho) if rho else None
+        signal = self.pack.replay(sequence, orientation=orientation, tissue=tissue, tol=None)
+        name = getattr(signal, "estimator", None)
+        if name is None:
+            return signal, "naive", "the installed dmipy-replay has no symmetry estimator; its plain walker mean"
+        return signal, name, f"the reader selected {name!r} with every stored band"
+
+    def resolve_estimator(self, acquisition_scheme, mu, *, surface_relaxivity=None, coherence_gate=None):
+        """Return the estimator and reason at pose ``mu`` (radians), without recording a call.
+
+        Pass the same surface relaxivity (m/s) and coherence gate as for the model
+        call. The reader determines its estimator during replay, so this method
+        evaluates the reader when its automatic choice applies.
+        """
         from ..data.mc_replay import surface_relaxivity_of
-        rho = surface_relaxivity_of(kwargs)
-        chi = kwargs.get('coherence_gate', None)                    # the gate on the acquisition's own grid
-        G_stored = self._stored_gradient(acquisition_scheme, mu)
-        dt = float(acquisition_scheme._dt)
+
+        rho = surface_relaxivity_of({"surface_relaxivity": surface_relaxivity})
+        sequence, orientation, reason = self._read_options(acquisition_scheme, mu, coherence_gate)
+        if reason is not None:
+            return "naive", reason
+        _, name, reason = self._reader_replay(sequence, orientation, rho)
+        return name, reason
+
+    def _compiled_signal(self, scheme, orientation, rho, gate):
+        gradient, dt = scheme.waveform_on_shared_grid()
+        G_stored = np.asarray(gradient, np.float64) @ self.pack.pose_rotation(orientation)
         pk = self._coefficients()
         rho_over_D = 0.0
         if rho:
@@ -206,12 +173,21 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
             if D is None:
                 raise ValueError("surface relaxivity needs the walk's diffusivity, which this pack did not record")
             rho_over_D = rho / float(D)
-        gate = np.ones(G_stored.shape[1]) if chi is None else chi
-        name, axis, reason = self._decision(acquisition_scheme, G_stored)
-        self.last_estimator, self.last_estimator_reason = name, reason
-        if name == "axial-orbit":
-            W = pk.compile_contrasts(G_stored, dt, axis)
-            S = pk.axial_orbit_signal(W, rho_over_D=rho_over_D, gate=gate, dt_gate=dt)
+        if gate is None:
+            gate = np.ones(G_stored.shape[1])
+        return pk.signal(pk.compile(G_stored, dt), rho_over_D=rho_over_D, gate=gate, dt_gate=dt, complex_signal=False)
+
+    def __call__(self, acquisition_scheme, **kwargs):
+        from ..data.mc_replay import surface_relaxivity_of
+
+        mu = kwargs.get("mu", self.mu)
+        rho = surface_relaxivity_of(kwargs)
+        gate = kwargs.get("coherence_gate")
+        sequence, orientation, reason = self._read_options(acquisition_scheme, mu, gate)
+        if reason is None:
+            signal, name, reason = self._reader_replay(sequence, orientation, rho)
         else:
-            S = pk.signal(pk.compile(G_stored, dt), rho_over_D=rho_over_D, gate=gate, dt_gate=dt)
-        return np.abs(S)
+            signal = self._compiled_signal(acquisition_scheme, orientation, rho, gate)
+            name = "naive"
+        self.last_estimator, self.last_estimator_reason = name, reason
+        return np.asarray(signal)

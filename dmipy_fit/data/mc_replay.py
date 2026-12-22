@@ -139,47 +139,6 @@ class PackCoefficients:
         slw = self.surface_logweight(rho_over_D, gate, dt_gate) if rho_over_D else None
         return replay_coefficients(self.coefficients_for(W), self.w, W, surface_logw=slw, complex_signal=complex_signal)
 
-    def compile_contrasts(self, G, dt_wf, axis):
-        """The reader's axial-orbit contrasts compiled on the pack's bands: the waveform ``G`` ``(n_meas, n_wf, 3)``
-        in the stored frame split into its component parallel to the declared unit ``axis``, its perpendicular
-        remainder, and the quarter-turn about the axis — the three waveforms
-        :meth:`dmipy_replay.replay.replay.ReplayPack.replay` stacks, in the same order, for its axial-orbit read —
-        compiled as ONE scheme of ``3 * n_meas`` rows, so a single matmul against the coefficients gives all three
-        phases. Needs all three stored position axes."""
-        if self.C.shape[2] != 3:
-            raise ValueError("the axial-orbit read contracts all three stored position axes, but this pack's "
-                             f"coefficients carry {self.C.shape[2]}")
-        G = np.asarray(G, np.float64)
-        a = np.asarray(axis, np.float64)
-        if a.shape != (3,) or not np.all(np.isfinite(a)) or abs(float(np.linalg.norm(a)) - 1.0) > 1e-9:
-            raise ValueError(f"the axial-orbit axis is a finite unit 3-vector in the stored frame, got {axis!r}")
-        parallel = (G @ a)[..., None] * a
-        contrasts = np.concatenate((parallel, G - parallel, np.cross(a, G)), axis=0)
-        return self.compile(contrasts, dt_wf)
-
-    def axial_orbit_signal(self, W, *, rho_over_D=0.0, gate=None, dt_gate=None):
-        """The reader's axial-orbit read on compiled contrasts ``W`` (:meth:`compile_contrasts`): per walker
-        ``exp(i phi_parallel) * J0(|phi_perp|)`` — the reader's own kernel, :func:`dmipy_replay.replay.orbit._axial_average`
-        with its NumPy J0 (:func:`dmipy_replay.replay.orbit._numpy_j0`), the same pair
-        :meth:`dmipy_replay.replay.replay.ReplayPack.replay` uses for its automatic axial-orbit read — ensemble-averaged
-        with the walkers' weights and the surface log-weight exactly as :func:`replay_coefficients` forms the plain
-        mean (the surface term weights the numerator, the denominator stays the weights' sum). ``W``'s columns are
-        each measurement's three contrasts in the reader's order (parallel, perpendicular, quarter-turn), so
-        ``phi`` splits into the parallel phase and the two perpendicular phases whose hypotenuse is ``|phi_perp|``.
-        Returns the complex signal per measurement."""
-        try:
-            from dmipy_replay.replay.orbit import _axial_average, _numpy_j0
-        except ImportError as exc:
-            raise ValueError("the axial-orbit read needs a dmipy-replay that carries the symmetry read "
-                             "(dmipy_replay.replay.orbit), which the installed reader does not have") from exc
-        C = self.coefficients_for(W)
-        phi = C.reshape(C.shape[0], -1) @ W                      # (n_w, 3 * n_meas)
-        fixed, cosine, sine = np.split(phi, 3, axis=1)
-        E = _axial_average(fixed, np.hypot(cosine, sine), j0=_numpy_j0)
-        slw = self.surface_logweight(rho_over_D, gate, dt_gate) if rho_over_D else None
-        w_eff = self.w if slw is None else self.w * np.exp(np.asarray(slw, np.float64))
-        return (w_eff[:, None] * E).sum(0) / self.w.sum()
-
 
 DEFAULT_REPO = "SubstrateCommons/canonical-pores"
 
