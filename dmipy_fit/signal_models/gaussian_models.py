@@ -336,8 +336,8 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
         lambda_inf = kwargs.get('lambda_inf', self.lambda_inf)
         A = kwargs.get('A', self.A)
         mu = kwargs.get('mu', self.mu)
-        mu_cart = utils.unitsphere2cart_1d(mu)
         D_perp = self.perpendicular_diffusivity(acquisition_scheme, lambda_inf=lambda_inf, A=A)
+        mu_cart = utils.unitsphere2cart_1d(mu)
         return gaussian.zeppelin_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par, D_perp)
 
     def perpendicular_diffusivity(self, acquisition_scheme, *, lambda_inf, A):

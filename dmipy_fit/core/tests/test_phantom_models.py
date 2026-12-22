@@ -172,6 +172,18 @@ def test_zeppelin_bands_cover_both_signs_of_the_quadratic():
     assert np.max(_absolute_legendre_tail(b * 1.7e-9, b * transverse, degree)) <= eps
 
 
+def test_temporal_zeppelin_refuses_missing_pgse_timing():
+    from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
+
+    scheme = AcquisitionScheme.from_btensor_pte([1e9], [0., 0., 1.], 0.02)
+    model = G3TemporalZeppelin()
+    form = ModelSubstrate(model, m0=1., lambda_par=1.7e-9, lambda_inf=1e-9, A=2e-12)
+    with pytest.raises(ValueError, match="G3TemporalZeppelin requires PGSE timing"):
+        model(scheme)
+    with pytest.raises(ValueError, match="G3TemporalZeppelin requires PGSE timing"):
+        form.angular_band(scheme.sequence)
+
+
 @pytest.mark.parametrize("encoding", ["pte", "ogse", "pgse"])
 def test_cylinder_angular_exponent_matches_response(encoding):
     from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
