@@ -1,0 +1,11 @@
+[accept]
+assertions = [
+    "dmipy_fit/signal_models/tests/test_capped_cylinder_sign.py::test_the_signal_of_a_gradient_and_of_its_reverse_is_the_same:407fdb12be The two models covered by this test were removed.",
+    "dmipy_fit/core/tests/test_full_spectrum_initialization.py::test_capped_cylinder_length_is_fittable:17b26f40ea The models with this fitted length parameter were removed.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:42213fb7bc This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:2697de7db4 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:6b5a5a6b28 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:d4aec30dff This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:dbb388ccf6 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:d618716f30 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+]
