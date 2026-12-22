@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **`MonteCarloReplay` takes `estimator="auto" | "naive"` (default `"auto"`) and reads the pack the way the
+  reader's own default read does.** Where the reader's rules allow its axial-orbit read — the pack declares axial
+  symmetry, the encoding is balanced, the pack carries no subtractive dither, and the read carries no active
+  field term, all judged by the reader's own functions (`dmipy_replay.replay.orbit`, `host_dither`, the sequence's
+  `unbalanced`) — each walker's term becomes `exp(i phi_parallel) * J0(|phi_perp|)` instead of the plain
+  `exp(i phi)`: the same expectation with the orbit's variance integrated out, so the model may return a
+  **different, less noisy value** than before (on one 400-walker cylinder pack at b = 1e9 s/m^2 across the axis,
+  0.7982 against the plain mean's 0.7843 — within the plain read's own standard error of 0.031). The kernel is the
+  reader's own (`orbit._axial_average` with its NumPy J0), contracted on the pack's bands through the new
+  `PackCoefficients.compile_contrasts` / `axial_orbit_signal`; nothing is a second copy. **To get the old value,
+  pass `estimator="naive"`** (the plain walker mean, the reader's `estimator="naive"`). What a call used is stated
+  in `last_estimator` / `last_estimator_reason`, and `resolve_estimator(scheme, mu)` answers before the call.
+  Where the reader's rules refuse the average, or its default is a read this model does not implement (its
+  axial-diffusion closed form, the full-symmetry orbit), `auto` falls back to the plain mean and says so; with a
+  reader that carries no symmetry read (dmipy-replay 0.3.4) the plain mean is the only read there is, and `auto`
+  says so. The family models (`C6` / `S6` / `P6MonteCarloReplay*`) keep the plain walker mean. Per call the orbit
+  read costs about three compiled contrast waveforms against one (8.8 -> 27.3 ms on a 1500-walker, K = 48 pack,
+  9 measurements), plus a one-time per-scheme decision.
+
 - **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
   made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9 m^2/s:
   -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).

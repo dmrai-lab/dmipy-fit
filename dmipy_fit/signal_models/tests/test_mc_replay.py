@@ -49,12 +49,28 @@ def _scheme():
     return AcquisitionScheme.from_pgse(np.array(bvals), np.array(gd), delta, Delta)
 
 
+def _reader_takes_estimator():
+    """Whether the installed reader's ``replay`` takes an ``estimator`` keyword (dmipy-replay with the symmetry
+    read); a reader without it has only the plain walker mean, which is what ``estimator="naive"`` names."""
+    import inspect
+    from dmipy_replay.replay.replay import ReplayPack
+    return "estimator" in inspect.signature(ReplayPack.replay).parameters
+
+
+def _naive_read(pack, scheme, **kw):
+    """The reader's PLAIN-MEAN read of the scheme: the kernel :class:`PackCoefficients` compiles, pinned by name
+    where the reader has more than one estimator (its default may be an orientation average)."""
+    if _reader_takes_estimator():
+        kw["estimator"] = "naive"
+    return pack.replay(scheme.sequence, **kw)
+
+
 def test_engine_matches_pack_replay(dataset):
     "The family's compiled contraction reproduces the engine pack.replay exactly (the same projection, the same kernel)."
     fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     pk = fam.packs[0]
     scheme = _scheme()
-    ref = np.abs(np.asarray(pk.replay(scheme.sequence, tissue=None, complex_signal=True, tol=None)))
+    ref = np.abs(np.asarray(_naive_read(pk, scheme, tissue=None, complex_signal=True, tol=None)))
     coeffs = fam._pk[0]
     assert coeffs.K == pk.K and coeffs.C.shape == (pk.n_walkers, pk.K + 2, 3)
     got = np.abs(coeffs.signal(coeffs.compile(scheme._G, float(scheme._dt))))
@@ -92,15 +108,15 @@ def test_a_windowed_pack_is_contracted_window_by_window():
     assert coeffs.C.shape[1] == 2 * (pk.K + 2) and coeffs.windows_reached(scheme._G.shape[1], float(scheme._dt)) == 2
     W = coeffs.compile(scheme._G, float(scheme._dt))
     assert W.shape[0] == 2 * (pk.K + 2) * 3
-    ref = np.asarray(pk.replay(scheme.sequence, tissue=None, complex_signal=True, tol=None))
+    ref = np.asarray(_naive_read(pk, scheme, tissue=None, complex_signal=True, tol=None))
     npt.assert_allclose(coeffs.signal(W), ref, atol=2e-6)
     gate, dt = np.ones(scheme._G.shape[1]), float(scheme._dt)
-    ref_rho = np.asarray(pk.replay(scheme.sequence, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None))
+    ref_rho = np.asarray(_naive_read(pk, scheme, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None))
     npt.assert_allclose(coeffs.signal(W, rho_over_D=2e-5 / D0, gate=gate, dt_gate=dt), ref_rho, atol=5e-6)
     short = AcquisitionScheme.from_pgse(np.array([0.0, 2e9]), np.array([[1., 0, 0]] * 2), 5e-3, 15e-3)   # 20 ms: window 0
     W0 = coeffs.compile(short._G, float(short._dt))
     assert W0.shape[0] == (pk.K + 2) * 3
-    npt.assert_allclose(coeffs.signal(W0), pk.replay(short.sequence, tissue=None, complex_signal=True, tol=None), atol=2e-6)
+    npt.assert_allclose(coeffs.signal(W0), _naive_read(pk, short, tissue=None, complex_signal=True, tol=None), atol=2e-6)
 
 
 def test_c6_s6_physical_and_monotonic(dataset):
