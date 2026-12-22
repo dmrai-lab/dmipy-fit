@@ -11,9 +11,8 @@
   is pose-independent to roundoff. Exactly transverse encodings can switch a cylinder with declared
   axial diffusion to the axial orbit, following the reader's rule. `last_estimator` and
   `last_estimator_reason` describe the read, including the plain mean in dmipy-replay 0.3.4.
-  **Pass `estimator="naive"` for the previous compiled speed and values.** The earlier axial-orbit
-  benchmark took about 27 ms per call versus 9 ms for the compiled mean. With the same workload
-  size (1,500 walkers, 48 bands, nine measurements), a warmed sphere call on one CPU thread
+  **Pass `estimator="naive"` for the previous compiled speed and values.** For 1,500 walkers, 48 bands and
+  nine measurements, a warmed sphere call on one CPU thread
   took 86.9 ms with `auto` and 28.5 ms with `naive` (median of five batches of 30 calls).
 
 - **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
