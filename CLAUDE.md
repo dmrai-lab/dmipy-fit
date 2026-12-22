@@ -72,6 +72,10 @@ Available: `ball`, `zeppelin`, `ball_and_stick`, `ball_and_zeppelin`, `stick_tor
 `noddi`, `bingham_noddi`, `noddida`, `mcsmt`, `charmed`, `axcaliber`, `active_ax`, `verdict`,
 `sandi`, `impulsed`, `nexi`, `ivim`, `free_water_elimination`.
 
+Supply `diffusion_perpendicular` in m²/s when constructing C3, C4, or C5 and when
+calling `charmed`, `axcaliber`, or `active_ax`. For example,
+`charmed(diffusion_perpendicular=1.7e-9)` reproduces the previous setting.
+
 **Myelin-water fraction from a multi-echo T2 decay** (e.g. a dmipy-sim CPMG train):
 ```python
 from dmipy_fit.white_matter.mwf import t2_spectrum_mwf

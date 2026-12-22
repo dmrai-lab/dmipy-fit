@@ -2,6 +2,8 @@ from dmipy_fit.signal_models import (
     cylinder_models, gaussian_models, sphere_models, plane_models)
 from dmipy_fit.distributions import distribute_models, distributions
 from dmipy_fit.data.saved_acquisition_schemes import wu_minn_hcp_acquisition_scheme
+from functools import partial
+
 import numpy as np
 from numpy.testing import (
     assert_equal,
@@ -16,8 +18,8 @@ def test_all_models_dispersable():
     dispersable_models = [
         [cylinder_models.C1Stick()],
         [cylinder_models.C2CylinderStejskalTannerApproximation()],
-        [cylinder_models.C3CylinderCallaghanApproximation()],
-        [cylinder_models.C4CylinderGaussianPhaseApproximation()],
+        [cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)],
+        [cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)],
         [gaussian_models.G1Ball(), gaussian_models.G2Zeppelin()],
         [gaussian_models.G3TemporalZeppelin()],
         [sphere_models.S1Dot(), gaussian_models.G2Zeppelin()],
@@ -77,8 +79,8 @@ def test_all_models_distributable():
     distributable_models = [
         plane_models.P3PlaneCallaghanApproximation,
         cylinder_models.C2CylinderStejskalTannerApproximation,
-        cylinder_models.C3CylinderCallaghanApproximation,
-        cylinder_models.C4CylinderGaussianPhaseApproximation,
+        partial(cylinder_models.C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9),
+        partial(cylinder_models.C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9),
         sphere_models.S2SphereStejskalTannerApproximation
     ]
 
@@ -137,7 +139,7 @@ def test_C2_watson_gamma_equals_gamma_watson():
 def test_C3_watson_gamma_equals_gamma_watson():
     scheme = wu_minn_hcp_acquisition_scheme()
 
-    cylinder = cylinder_models.C3CylinderCallaghanApproximation()
+    cylinder = cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
     watsoncyl = distribute_models.SD1WatsonDistributed([cylinder])
 
     gammawatsoncyl = distribute_models.DD1GammaDistributed(
@@ -172,7 +174,7 @@ def test_C3_watson_gamma_equals_gamma_watson():
 def test_C4_watson_gamma_equals_gamma_watson():
     scheme = wu_minn_hcp_acquisition_scheme()
 
-    cylinder = cylinder_models.C4CylinderGaussianPhaseApproximation()
+    cylinder = cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
     watsoncyl = distribute_models.SD1WatsonDistributed([cylinder])
 
     gammawatsoncyl = distribute_models.DD1GammaDistributed(

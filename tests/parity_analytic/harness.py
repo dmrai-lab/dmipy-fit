@@ -264,14 +264,14 @@ NUMPY_MODELS = [
     ("C1Stick", SM + "cylinder_models.C1Stick", {}, "stick", ["pgse", "legacy", "ste", "pte"]),
     ("C2", SM + "cylinder_models.C2CylinderStejskalTannerApproximation", {}, "cylinder",
      ["pgse", "legacy", "pgse2"]),
-    ("C3", SM + "cylinder_models.C3CylinderCallaghanApproximation", {}, "cylinder", ["pgse", "legacy", "pgse2"]),
+    ("C3", SM + "cylinder_models.C3CylinderCallaghanApproximation", dict(diffusion_perpendicular=1.7e-9), "cylinder", ["pgse", "legacy", "pgse2"]),
     ("C3x", SM + "cylinder_models.C3CylinderCallaghanApproximation",
      dict(diffusion_perpendicular=1.2e-9, number_of_roots=12, number_of_functions=20), "cylinder", ["legacy2"]),
-    ("C4", SM + "cylinder_models.C4CylinderGaussianPhaseApproximation", {}, "cylinder",
+    ("C4", SM + "cylinder_models.C4CylinderGaussianPhaseApproximation", dict(diffusion_perpendicular=1.7e-9), "cylinder",
      ["pgse", "pgse2", "legacy", "legacy2", "ogse", "ogse_trap", "mixed", "ste", "pte"]),
     ("C4x", SM + "cylinder_models.C4CylinderGaussianPhaseApproximation", dict(diffusion_perpendicular=1.2e-9),
      "cylinder", ["pgse2"]),
-    ("C5", SM + "cylinder_models.C5CylinderMatrixMethod", {}, "cylinder", ["pgse", "legacy", "ogse"]),
+    ("C5", SM + "cylinder_models.C5CylinderMatrixMethod", dict(diffusion_perpendicular=1.7e-9), "cylinder", ["pgse", "legacy", "ogse"]),
     ("S1Dot", SM + "sphere_models.S1Dot", {}, None, ["pgse", "legacy"]),
     ("S2", SM + "sphere_models.S2SphereStejskalTannerApproximation", {}, "sphere", ["pgse", "legacy"]),
     ("S3", SM + "sphere_models.S3SphereCallaghanApproximation", {}, "sphere", ["pgse", "legacy", "pgse2"]),
@@ -508,11 +508,17 @@ def _composites():
             return MultiCompartmentModel([X0GeneralizedKarger(ia, eb)])
         return build
 
+    from functools import partial
+
     ref = {n: getattr(rm, n) for n in (
         "ball", "zeppelin", "temporal_zeppelin", "ball_and_stick", "ball_and_zeppelin", "stick_tortuous_zeppelin",
         "free_water_elimination", "ivim", "noddi", "bingham_noddi", "noddida", "charmed",
         "axcaliber", "active_ax", "verdict", "sandi", "impulsed", "karger_two_compartment", "fexi",
         "sandix", "exchange_impulsed", "temporal_zeppelin_model")}
+    for name in ("charmed", "axcaliber", "active_ax"):
+        ref[name] = partial(ref[name], diffusion_perpendicular=1.7e-9)
+    c3 = partial(cm.C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9)
+    c4 = partial(cm.C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9)
     comp = []
     for n, schemes in [
         ("ball", ["pgse", "legacy"]), ("zeppelin", ["pgse", "ste"]), ("temporal_zeppelin", ["pgse2"]),
@@ -540,7 +546,7 @@ def _composites():
         ("gated.stick_T2_intrapore", gated(cm.C1Stick, [T2, att.IntraPoreSurfaceRelaxivity]), ["pgse"]),
         ("gated.sphere_T2_intrasphere", gated(sm.S2SphereStejskalTannerApproximation,
                                               [T2, att.IntraSphereSurfaceRelaxivity]), ["pgse"]),
-        ("gated.cylinder_T2_SR", gated(cm.C4CylinderGaussianPhaseApproximation, [T2, SR]), ["pgse"]),
+        ("gated.cylinder_T2_SR", gated(c4, [T2, SR]), ["pgse"]),
         ("gated.plane_SR", gated(pm.P2PlaneStejskalTannerApproximation, [SR]), ["pgse"]),
         ("gated.zeppelin_T1_T2", gated(gm.G2Zeppelin, [T2, T1]), ["pgste"]),
         ("karger.ball_ball_T2", karger(gm.G1Ball, gm.G1Ball, [T2], [T2]), ["pgse2"]),
@@ -553,8 +559,8 @@ def _composites():
         ("single.g3", wrapped(gm.G3TemporalZeppelin), ["pgse2", "legacy2"]),
         ("single.dot", wrapped(sm.S1Dot), ["pgse"]),
         ("single.c2", wrapped(cm.C2CylinderStejskalTannerApproximation), ["pgse", "legacy"]),
-        ("single.c3", wrapped(cm.C3CylinderCallaghanApproximation), ["pgse2", "legacy2"]),
-        ("single.c4", wrapped(cm.C4CylinderGaussianPhaseApproximation), ["pgse2", "legacy2", "ogse"]),
+        ("single.c3", wrapped(c3), ["pgse2", "legacy2"]),
+        ("single.c4", wrapped(c4), ["pgse2", "legacy2", "ogse"]),
         ("single.s2", wrapped(sm.S2SphereStejskalTannerApproximation), ["pgse", "legacy"]),
         ("single.s4", wrapped(sm.S4SphereGaussianPhaseApproximation), ["pgse2", "legacy2", "ogse", "ste"]),
         ("single.p2", wrapped(pm.P2PlaneStejskalTannerApproximation), ["pgse", "legacy"]),
@@ -564,7 +570,7 @@ def _composites():
         ("dist.bingham_stick_zeppelin", lambda: MultiCompartmentModel([dm.SD2BinghamDistributed(
             [cm.C1Stick(), gm.G2Zeppelin()])]), ["pgse", "ste"]),
         ("dist.watson_cylinder_zeppelin", lambda: MultiCompartmentModel([dm.SD1WatsonDistributed(
-            [cm.C4CylinderGaussianPhaseApproximation(), gm.G2Zeppelin()])]), ["pgse", "legacy"]),
+            [c4(), gm.G2Zeppelin()])]), ["pgse", "legacy"]),
         ("dist.watson_c2", lambda: MultiCompartmentModel([dm.SD1WatsonDistributed(
             [cm.C2CylinderStejskalTannerApproximation()])]), ["legacy"]),
         ("dist.watson_stick_T2", lambda: MultiCompartmentModel([dm.SD1WatsonDistributed(
@@ -572,15 +578,15 @@ def _composites():
          ["legacy"]),
         ("dist.sh_stick", lambda: MultiCompartmentModel([dm.SD3SphericalHarmonicsDistributed(
             [cm.C1Stick()], sh_order=4)]), ["pgse"]),
-        ("dist.gamma_c3", wrapped(lambda: dm.DD1GammaDistributed([cm.C3CylinderCallaghanApproximation()])),
+        ("dist.gamma_c3", wrapped(lambda: dm.DD1GammaDistributed([c3()])),
          ["pgse2", "legacy2"]),
-        ("dist.gamma_c4", wrapped(lambda: dm.DD1GammaDistributed([cm.C4CylinderGaussianPhaseApproximation()])),
+        ("dist.gamma_c4", wrapped(lambda: dm.DD1GammaDistributed([c4()])),
          ["pgse2", "legacy2"]),
         ("dist.gamma_s4", wrapped(lambda: dm.DD1GammaDistributed([sm.S4SphereGaussianPhaseApproximation()])),
          ["pgse2"]),
-        ("dist.poisson_c3", wrapped(lambda: dm.DD2PoissonDistributed([cm.C3CylinderCallaghanApproximation()])),
+        ("dist.poisson_c3", wrapped(lambda: dm.DD2PoissonDistributed([c3()])),
          ["pgse2"]),
-        ("dist.poisson_c4", wrapped(lambda: dm.DD2PoissonDistributed([cm.C4CylinderGaussianPhaseApproximation()])),
+        ("dist.poisson_c4", wrapped(lambda: dm.DD2PoissonDistributed([c4()])),
          ["pgse2"]),
         ("dist.gamma_c2", wrapped(lambda: dm.DD1GammaDistributed([cm.C2CylinderStejskalTannerApproximation()])),
          ["pgse"]),

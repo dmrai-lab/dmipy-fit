@@ -222,7 +222,7 @@ def test_acq_scheme_without_deltas_model_catch():
     scheme_clinical = acquisition_scheme_from_bvalues(
         scheme.bvalues, scheme.gradient_directions)
     mc_model = MultiCompartmentModel(
-        [C4CylinderGaussianPhaseApproximation()])
+        [C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)])
     assert_raises(ValueError, mc_model.fit, scheme_clinical, test_data)
 
 

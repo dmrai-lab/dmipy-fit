@@ -337,9 +337,9 @@ claimed. "Secondary" is a later open paper restating the model.
 | ID | Model | Source read | Verdict | One line |
 |---|---|---|---|---|
 | D1 | `two_fascicle_noddi()` | Behrens 2007: full text (Eqs. 1-2) | no published source for this composition | The cited paper is a ball-and-sticks paper; the factory is two NODDI bundles. Docstring and table fixed; arithmetic verified. |
-| E1 | `charmed()` | Assaf & Basser 2005: abstract only; Eqs. 1-3 as restated in Assaf 2008 (full text) | source not verifiable | Composite and Callaghan cylinder equal the restated Eqs. 1-3 to 1e-15; the tortuosity link and shared D_par are unverified. |
-| E2 | `axcaliber()` | Assaf 2008: full text (Eqs. 1-5) | faithful | Gamma on the radius, area-weighted, equals Eqs. 4-5 to 2.1e-3 (quadrature). Docstrings said "diameter": fixed. |
-| E3 | `active_ax()` | Alexander 2010: abstract only; Dyrby 2013 and Sepehrband 2016 (secondary, full text) | differs: changes recovery (fixed) | Cylinder and Zeppelin shared nothing (two orientations, free D_perp, two D_par). Now one orientation, one D_par, tortuosity. |
+| E1 | `charmed(diffusion_perpendicular=1.7e-9)` | Assaf & Basser 2005: abstract only; Eqs. 1-3 as restated in Assaf 2008 (full text) | source not verifiable | Composite and Callaghan cylinder equal the restated Eqs. 1-3 to 1e-15; the tortuosity link and shared D_par are unverified. |
+| E2 | `axcaliber(diffusion_perpendicular=1.7e-9)` | Assaf 2008: full text (Eqs. 1-5) | faithful | Gamma on the radius, area-weighted, equals Eqs. 4-5 to 2.1e-3 (quadrature). Docstrings said "diameter": fixed. |
+| E3 | `active_ax(diffusion_perpendicular=1.7e-9)` | Alexander 2010: abstract only; Dyrby 2013 and Sepehrband 2016 (secondary, full text) | differs: changes recovery (fixed) | Cylinder and Zeppelin shared nothing (two orientations, free D_perp, two D_par). Now one orientation, one D_par, tortuosity. |
 | F1 | `verdict()` | Panagiotaki 2014: abstract only | source not verifiable | Sphere + stick + ball arithmetic checks; fixed diffusivities and an isotropic vascular compartment unverified. |
 | F2 | `sandi()` | Palombo 2020: full text (Eqs. 4-10) | differs: changes recovery (fixed) | Powder-averaged model; the factory was oriented, fixed D_in, and used D_soma 1.58 instead of 3 um^2/ms. |
 | F3 | `impulsed()` | Xu 2019: main text (Eq. 1); supplement (OGSE equations) not read | faithful (PGSE) | Sphere + Ball with D_in = 1.58 fixed equals Eq. 1 with the Gaussian-phase sphere to 1.5e-12. |

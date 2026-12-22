@@ -43,8 +43,10 @@ directions = np.tile([0., 0., 1.], (len(b), 1))         # perpendicular to the c
 scheme = AcquisitionScheme.from_pgse(b, directions, delta=10e-3, Delta=40e-3)
 
 mu, lam_par, diameter = [np.pi / 2, 0.0], 1.7e-9, 8e-6  # axis along x, 8 um cylinder
-matrix = C5CylinderMatrixMethod(mu=mu, lambda_par=lam_par, diameter=diameter)(scheme)
-gpa    = C4CylinderGaussianPhaseApproximation(mu=mu, lambda_par=lam_par, diameter=diameter)(scheme)
+matrix = C5CylinderMatrixMethod(
+    diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=lam_par, diameter=diameter)(scheme)
+gpa    = C4CylinderGaussianPhaseApproximation(
+    diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=lam_par, diameter=diameter)(scheme)
 
 for bb, m, g in zip(b, matrix, gpa):
     print(f"b={bb/1e6:6.0f} s/mm^2 | matrix={m:.4f} | GPA={g:.4f} | diff={abs(m-g):.1e}")

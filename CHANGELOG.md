@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- C3 (`C3CylinderCallaghanApproximation`), C4 (`C4CylinderGaussianPhaseApproximation`),
+  and C5 (`C5CylinderMatrixMethod`) require `diffusion_perpendicular` at construction.
+  Supply the diffusivity across the cylinder axis in m²/s. To reproduce the previous
+  signal, pass `diffusion_perpendicular=1.7e-9`. Pass the same argument to the
+  `charmed`, `axcaliber`, and `active_ax` factories. `lambda_par` controls axial
+  diffusivity independently.
+
 - **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
   made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9 m^2/s:
   -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).

@@ -129,14 +129,14 @@ class TestC2CylinderJax:
 
 class TestC4CylinderJax:
     def _get_jax_params(self, hcp_scheme):
-        model = C4CylinderGaussianPhaseApproximation()
+        model = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
         scheme_jax = scheme_to_jax(hcp_scheme)
         D = float(model.diffusion_perpendicular)
         gamma = float(model.gyromagnetic_ratio)
         return scheme_jax, D, gamma
 
     def test_matches_numpy(self, hcp_scheme, mu_cart):
-        model = C4CylinderGaussianPhaseApproximation()
+        model = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
         E_np = model(hcp_scheme, mu=MU, lambda_par=LAMBDA_PAR, diameter=DIAMETER)
 
         scheme_jax, D, gamma = self._get_jax_params(hcp_scheme)
@@ -181,7 +181,7 @@ class TestC4CylinderJax:
 
 class TestC3CylinderJax:
     def test_matches_numpy(self, hcp_scheme, mu_cart):
-        model = C3CylinderCallaghanApproximation()
+        model = C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
         E_np = model(hcp_scheme, mu=MU, lambda_par=LAMBDA_PAR, diameter=DIAMETER)
 
         scheme_jax = scheme_to_jax(hcp_scheme)
@@ -199,7 +199,7 @@ class TestC3CylinderJax:
         assert_allclose(np.array(E_jax), E_np, rtol=1e-4, atol=1e-6)
 
     def test_jit_compiles(self, hcp_scheme, mu_cart):
-        model = C3CylinderCallaghanApproximation()
+        model = C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
         scheme_jax = scheme_to_jax(hcp_scheme)
         fn = jax.jit(
             build_c3cylinder_jax_fn(
@@ -217,7 +217,7 @@ class TestC3CylinderJax:
         assert jnp.isfinite(E).all()
 
     def test_grad_finite(self, hcp_scheme, mu_cart):
-        model = C3CylinderCallaghanApproximation()
+        model = C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
         scheme_jax = scheme_to_jax(hcp_scheme)
         inner_fn = build_c3cylinder_jax_fn(
             model.number_of_roots, model.number_of_functions, model.diffusion_perpendicular)
@@ -273,7 +273,7 @@ class TestComplexModelsViaMultiCompartment:
 
     def test_c4_in_mc_model(self, hcp_scheme):
         from dmipy_fit.core.modeling_framework import MultiCompartmentModel
-        c4 = C4CylinderGaussianPhaseApproximation()
+        c4 = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
         mc = MultiCompartmentModel(models=[c4])
         # C4 (GPA) has very low signal sensitivity at d=4µm for the HCP scheme
         # (GPA attenuation ∝ r², so small radii produce near-zero perpendicular

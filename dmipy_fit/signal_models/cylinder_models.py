@@ -9,7 +9,6 @@ from dmipy_analytic.restricted import cylinder
 from dmipy_analytic.restricted.matrix_method import cylinder_neumann_roots
 
 from ..utils import utils
-from ..core.constants import CONSTANTS
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
 from ._kernel_lm import GaussianKernelLM, require_diffusivity, require_set
@@ -327,6 +326,16 @@ class C2CylinderStejskalTannerApproximation(
         return E
 
 
+def _require_diffusion_perpendicular(value, model_name):
+    """Return the supplied transverse diffusivity in m^2/s or explain how to supply it."""
+    if value is None:
+        raise TypeError(
+            f"{model_name} requires diffusion_perpendicular in m^2/s, "
+            f"for example {model_name}(diffusion_perpendicular=1.7e-9)"
+        )
+    return value
+
+
 class C3CylinderCallaghanApproximation(
         ModelProperties, AnisotropicSignalModelProperties):
     r""" The Callaghan model - a cylinder with finite radius - typically
@@ -345,8 +354,7 @@ class C3CylinderCallaghanApproximation(
     diameter : float,
         cylinder (axon) diameter in meters.
     diffusion_perpendicular : float,
-        the intra-cylindrical, perpenicular diffusivity. By default it is set
-        to a typical value for intra-axonal diffusion as 1.7e-9 m^2/s.
+        Required diffusivity across the cylinder axis in m^2/s.
     number_of_roots : integer,
         number of roots to use for the Callaghan cylinder model.
     number_of_function : integer,
@@ -401,13 +409,14 @@ class C3CylinderCallaghanApproximation(
         self,
         mu=None, lambda_par=None,
         diameter=None,
-        diffusion_perpendicular=CONSTANTS['water_in_axons_diffusion_constant'],
+        diffusion_perpendicular=None,
         number_of_roots=20,
         number_of_functions=50,
     ):
         self.mu = mu
         self.lambda_par = lambda_par
-        self.diffusion_perpendicular = diffusion_perpendicular
+        self.diffusion_perpendicular = _require_diffusion_perpendicular(
+            diffusion_perpendicular, type(self).__name__)
         self.diameter = diameter
         self.number_of_roots = number_of_roots
         self.number_of_functions = number_of_functions
@@ -477,9 +486,11 @@ class C4CylinderGaussianPhaseApproximation(
         theta is inclination of polar angle of main angle mu [0, pi].
         phi is polar angle of main angle mu [-pi, pi].
     lambda_par : float,
-        parallel diffusivity in 10^9 m^2/s.
+        parallel diffusivity in m^2/s.
     diameter : float,
         cylinder (axon) diameter in meters.
+    diffusion_perpendicular : float
+        Required diffusivity across the cylinder axis in m^2/s.
     """
     _citations = {
         'definition': [
@@ -534,11 +545,12 @@ class C4CylinderGaussianPhaseApproximation(
         self,
         mu=None, lambda_par=None,
         diameter=None,
-        diffusion_perpendicular=CONSTANTS['water_in_axons_diffusion_constant'],
+        diffusion_perpendicular=None,
     ):
         self.mu = mu
         self.lambda_par = lambda_par
-        self.diffusion_perpendicular = diffusion_perpendicular
+        self.diffusion_perpendicular = _require_diffusion_perpendicular(
+            diffusion_perpendicular, type(self).__name__)
         self.gyromagnetic_ratio = GAMMA
         self.diameter = diameter
 
@@ -994,9 +1006,11 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
     mu : array, shape(2)
         angles [theta, phi] of the cylinder axis on the sphere.
     lambda_par : float
-        parallel (intra-axonal) diffusivity in 10^9 m^2/s.
+        parallel diffusivity in m^2/s.
     diameter : float
         cylinder diameter in meters.
+    diffusion_perpendicular : float
+        Required diffusivity across the cylinder axis in m^2/s.
     n_modes : int, optional
         Laplacian eigenmodes kept (accuracy knob; default 16 is converged well below 1e-4 for typical
         b). Increase for very high q or short gradient pulses. Mapped onto
@@ -1058,12 +1072,13 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
     _model_type = 'CompartmentModel'
 
     def __init__(self, mu=None, lambda_par=None, diameter=None,
-                 diffusion_perpendicular=CONSTANTS['water_in_axons_diffusion_constant'],
+                 diffusion_perpendicular=None,
                  n_modes=16):
         self.mu = mu
         self.lambda_par = lambda_par
         self.diameter = diameter
-        self.diffusion_perpendicular = diffusion_perpendicular
+        self.diffusion_perpendicular = _require_diffusion_perpendicular(
+            diffusion_perpendicular, type(self).__name__)
         self.n_modes = int(n_modes)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):

@@ -67,12 +67,12 @@ def _direct_average(case, n_nodes):
     x, w = np.polynomial.legendre.leggauss(n_nodes)
     s, w = (x + 1.0) / 2.0, w / 2.0
     gradient = np.c_[np.sqrt(1.0 - s ** 2), np.zeros_like(s), s]
-    E = C4()(_scheme(gradient, *case), mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    E = C4(diffusion_perpendicular=D)(_scheme(gradient, *case), mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     return 2.0 * np.sum(w * E * _watson_weight(s)), 2.0 * np.sum(w * _watson_weight(s))
 
 
 def _dispersed(case, **model_kwargs):
-    model = SD1WatsonDistributed([C4()], **model_kwargs)
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)], **model_kwargs)
     kw = {name: ([0.0, 0.0] if name.endswith('mu') else ODI if name.endswith('odi')
                  else DIAMETER if 'diameter' in name else D) for name in model.parameter_names}
     return float(model(_scheme([[1.0, 0.0, 0.0]], *case), **kw)[0])
@@ -100,7 +100,7 @@ def test_oracle_quadrature_converged(oracles):
 def test_watson_distributed_matches_direct_average(case, oracles):
     """SD1WatsonDistributed(C4) equals the direct orientation average within sh_tolerance + quadrature error."""
     oracle, quadrature_error, norm_error = oracles[case]
-    model = SD1WatsonDistributed([C4()])
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)])
     tolerance = model.sh_tolerance + quadrature_error + norm_error
     assert abs(_dispersed(case) - oracle) <= tolerance, (
         "dispersed {:.6f} direct {:.6f} tolerance {:.2e}".format(_dispersed(case), oracle, tolerance))
@@ -113,21 +113,21 @@ def test_l_max_8_is_refused_at_kappa_16():
 
 
 def test_explicit_l_max_that_meets_the_tolerance_is_accepted(oracles):
-    model = SD1WatsonDistributed([C4()])
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)])
     oracle, quadrature_error, _ = oracles[CASES[1]]
     assert abs(_dispersed(CASES[1], l_max=24) - oracle) <= model.sh_tolerance + quadrature_error
 
 
 def test_tolerance_below_the_resolvable_floor_is_refused():
     with pytest.raises(ValueError, match="below"):
-        SD1WatsonDistributed([C4()], sh_tolerance=MIN_TRUNCATION_TOLERANCE / 10)
+        SD1WatsonDistributed([C4(diffusion_perpendicular=D)], sh_tolerance=MIN_TRUNCATION_TOLERANCE / 10)
     with pytest.raises(ValueError, match="even"):
-        SD1WatsonDistributed([C4()], l_max=7)
+        SD1WatsonDistributed([C4(diffusion_perpendicular=D)], l_max=7)
 
 
 def test_unreachable_tolerance_is_refused_not_truncated():
     """Where no order up to the ceiling meets the tolerance (here a ceiling of 8 at kappa = 16) the model raises."""
-    model = SD1WatsonDistributed([C4()])
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)])
     model._WAVEFORM_L_MAX_CEILING = 8
     kw = {n: ([0.0, 0.0] if n.endswith('mu') else ODI if n.endswith('odi') else DIAMETER if 'diameter' in n else D)
           for n in model.parameter_names}
@@ -206,7 +206,7 @@ def _observe_orders(monkeypatch):
 
 def _per_row_first_order(scheme, kappa, tolerance):
     """For each measurement, the smallest of 8, 12, ..., 40 whose bound is within ``tolerance`` (none: 0)."""
-    c4 = C4()
+    c4 = C4(diffusion_perpendicular=D)
     sq = c4.signal_squared_integral(scheme, diameter=DIAMETER, lambda_par=D)
     first = np.zeros(scheme.number_of_measurements, dtype=int)
     for L in range(40, 7, -4):
@@ -237,7 +237,7 @@ def test_model_expands_at_the_largest_row_requirement(kappa, monkeypatch):
     rows need different orders here, so a bound taken over the wrong rows, or an order stepped past the first
     acceptable one, changes it)."""
     scheme = _multi_scheme()
-    model = SD1WatsonDistributed([C4()])
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)])
     per_row = _per_row_first_order(scheme, kappa, model.sh_tolerance)
     assert per_row.min() < per_row.max() and per_row.min() > 0, per_row    # the rows disagree: masking would show
     orders = _observe_orders(monkeypatch)
@@ -247,7 +247,7 @@ def test_model_expands_at_the_largest_row_requirement(kappa, monkeypatch):
 
 def test_explicit_order_is_refused_if_any_row_fails_it(monkeypatch):
     scheme = _multi_scheme()
-    model = SD1WatsonDistributed([C4()], l_max=8)
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)], l_max=8)
     per_row = _per_row_first_order(scheme, KAPPA, model.sh_tolerance)
     assert per_row.min() <= 8 < per_row.max()             # the rest row meets order 8, the others do not
     with pytest.raises(ValueError, match=r"l_max=8 cannot meet sh_tolerance"):
@@ -291,7 +291,7 @@ def test_accepted_order_is_physical_and_within_tolerance(kappa, l_max):
     coefficients' round-off has made negative (the analytic Watson coefficients gave -0.87 at order 32, -1.1e5 at 40).
     The expected value is a brute-force sphere quadrature of the dense held-bin exponent."""
     scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
-    model = SD1WatsonDistributed([C4()], l_max=l_max, sh_tolerance=1e-7)
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)], l_max=l_max, sh_tolerance=1e-7)
     got = float(model(scheme, **_kw(model, kappa, mu=(0.0, 0.0)))[0])
     assert 0.0 <= got <= 1.0
     assert abs(got - _brute_force_dispersed(scheme, kappa)) <= model.sh_tolerance
@@ -302,7 +302,7 @@ def test_an_unphysical_dispersed_attenuation_is_refused_not_returned(monkeypatch
     from dmipy_fit.distributions import distribute_models
     real = distribute_models.watson_sh_stable
     monkeypatch.setattr(distribute_models, 'watson_sh_stable', lambda mu, kappa, l_max: 1e6 * real(mu, kappa, l_max))
-    model = SD1WatsonDistributed([C4()], l_max=16)
+    model = SD1WatsonDistributed([C4(diffusion_perpendicular=D)], l_max=16)
     with pytest.raises(ValueError, match=r"l_max=16 gives an unphysical attenuation"):
         model(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), **_kw(model, 4.0))
 
@@ -357,15 +357,15 @@ def test_watson_keeps_the_fixed_order_of_a_kernel_that_takes_none():
 @pytest.mark.parametrize("given", [np.nan, np.inf, -np.inf, 7, -2, 2.5, "8", True])
 def test_bad_order_is_refused_by_parameter_name(given):
     with pytest.raises(ValueError, match="l_max"):
-        SD1WatsonDistributed([C4()], l_max=given)
+        SD1WatsonDistributed([C4(diffusion_perpendicular=D)], l_max=given)
     with pytest.raises(ValueError, match="l_max"):
-        C4().signal_lm(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), l_max=given, diameter=DIAMETER, lambda_par=D)
+        C4(diffusion_perpendicular=D).signal_lm(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), l_max=given, diameter=DIAMETER, lambda_par=D)
 
 
 @pytest.mark.parametrize("given", [np.nan, -1.0, 0.0])
 def test_bad_tolerance_is_refused_by_parameter_name(given):
     with pytest.raises(ValueError, match="sh_tolerance"):
-        SD1WatsonDistributed([C4()], sh_tolerance=given)
+        SD1WatsonDistributed([C4(diffusion_perpendicular=D)], sh_tolerance=given)
 
 
 def test_waveform_kernels_read_the_public_waveform_record_only():
@@ -397,12 +397,12 @@ def test_waveform_kernels_read_the_public_waveform_record_only():
 
 def _direct_exponent(scheme, axis):
     mu = [np.arccos(axis[2]), np.arctan2(axis[1], axis[0])]
-    return -np.log(C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)[0])
+    return -np.log(C4(diffusion_perpendicular=D)(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)[0])
 
 
 def _expanded_exponent(scheme, axis):
     """-ln E(n) of the kernel signal_lm expands: phi0 + n^T M n (E = pre exp(-n^T M n))."""
-    M, pre = C4()._kernel_terms(scheme, diameter=DIAMETER, lambda_par=D)
+    M, pre = C4(diffusion_perpendicular=D)._kernel_terms(scheme, diameter=DIAMETER, lambda_par=D)
     return -np.log(pre[0]) + axis @ M[0] @ axis
 
 
@@ -548,7 +548,7 @@ def test_attenuation_beyond_the_tolerance_is_refused_not_clipped():
 @pytest.mark.parametrize("given", [np.inf, -np.inf])
 def test_infinite_tolerance_is_refused_by_parameter_name(given):
     with pytest.raises(ValueError, match="sh_tolerance"):
-        SD1WatsonDistributed([C4()], sh_tolerance=given)
+        SD1WatsonDistributed([C4(diffusion_perpendicular=D)], sh_tolerance=given)
 
 
 # ----------------------------------------------------------------------------------------------------------
