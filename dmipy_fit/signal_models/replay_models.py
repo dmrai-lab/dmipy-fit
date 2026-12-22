@@ -39,8 +39,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     sample on the scheme's shared grid, with its last sample at readout) that
     overrides the reader's gate or uses a multi-sequence shared grid selects
     the compiled walker mean. An unbalanced
-    encoding without a voxel declaration also uses the compiled, substrate-only
-    mean. The model exposes one pose and transverse surface relaxivity. Other
+    encoding also uses the compiled, substrate-only mean, with or without a voxel
+    prescription: the voxel's dephasing multiplies every compartment alike, and
+    this package leaves it out of all of them. The model exposes one pose and transverse surface relaxivity. Other
     tissue and scanner terms and the reader's pose distributions are outside
     its interface.
 
@@ -94,7 +95,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         self.pack = pack
         self.mu = mu
         self.estimator = estimator
-        self._coeffs = None
+        self._coeffs = self._coeffs_of = None
         self.last_estimator = None
         self.last_estimator_reason = None
 
@@ -106,9 +107,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     def _coefficients(self):
         """The pack's coefficients as the fit contracts them (:class:`~dmipy_fit.data.mc_replay.PackCoefficients`),
         read once."""
-        if self._coeffs is None:
+        if self._coeffs is None or self._coeffs_of is not self.pack:
             from ..data.mc_replay import PackCoefficients
-            self._coeffs = PackCoefficients(self.pack)
+            self._coeffs, self._coeffs_of = PackCoefficients(self.pack), self.pack
         return self._coeffs
 
     def _read_options(self, scheme, mu, gate):
@@ -134,8 +135,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
                 return sequence, orientation, "a custom coherence gate overrides the reader's gate; the compiled walker mean"
 
         for seq in scheme.protocol:
-            if seq.unbalanced and not seq.voxel_declared and seq.prescription is None:
-                return sequence, orientation, "unbalanced encoding without a voxel declaration; the compiled substrate mean"
+            if seq.unbalanced and not seq.voxel_declared:
+                return sequence, orientation, ("unbalanced encoding: the voxel's own dephasing is common to every compartment "
+                                               "and left out by all; the compiled substrate mean")
         return sequence, orientation, None
 
     def _reader_replay(self, scheme, orientation, rho):

@@ -148,7 +148,7 @@ def test_surface_relaxivity_uses_replay_knob(dataset):
     Er = s6(scheme, diameter=6e-6, surface_relaxivity=2e-5)      # rho = 20 um/s
     assert np.all(Er <= E0 + 1e-9) and Er[0] < 1.0               # surface relaxation lowers signal (incl b0)
     # engine cross-check on the same pack (exact rho path)
-    ref = np.abs(np.asarray(pk.replay(scheme.sequence, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None)))
+    ref = np.abs(np.asarray(_naive_read(pk, scheme, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None)))
     npt.assert_allclose(Er, ref, atol=5e-6)                       # the same exact kernel, the same gate to the echo
 
 

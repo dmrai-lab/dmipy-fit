@@ -309,3 +309,28 @@ def test_a_protocol_divides_each_sequence_by_its_own_amplitude(sphere):
     scheme = AcquisitionScheme.from_sequence(Protocol([spin, stimulated]))
     signal = MonteCarloReplay(sphere, allow_uncertified=True)(scheme, mu=[0.0, 0.0])
     npt.assert_allclose(signal[[0, 2]], 1.0, atol=ATOL)
+
+
+def test_a_voxel_prescription_does_not_dephase_this_compartment_alone(sphere):
+    """The voxel's dephasing on an unbalanced encoding is common to all compartments and left out by all of them."""
+    from dmipy_replay.acquisition.prescription import Prescription
+    from dmipy_fit.signal_models.gaussian_models import G1Ball
+
+    plain = _unbalanced_scheme()
+    sequence = plain.sequence.with_prescription(Prescription(voxel_size_m=(2e-3,) * 3, matrix=(64,) * 3))
+    assert np.max(np.abs(sequence.voxel_factor())) < 0.5                  # a strong spoiler, or the test says nothing
+    scheme = AcquisitionScheme.from_sequence(sequence)
+    model = MonteCarloReplay(sphere, allow_uncertified=True)
+    signal = model(scheme, mu=[0.0, 0.0])
+    npt.assert_allclose(signal, model(plain, mu=[0.0, 0.0]), atol=ATOL)
+    assert np.min(signal / G1Ball(lambda_iso=D0)(scheme)) > 0.9
+    assert model.last_estimator == "naive" and "unbalanced" in model.last_estimator_reason
+
+
+def test_a_model_given_another_pack_reads_that_pack(sphere, cylinder):
+    model = MonteCarloReplay(sphere, estimator="naive", allow_uncertified=True)
+    scheme = _scheme()
+    model(scheme, mu=[0.0, 0.0])
+    model.pack = cylinder
+    fresh = MonteCarloReplay(cylinder, estimator="naive", allow_uncertified=True)
+    npt.assert_array_equal(model(scheme, mu=[0.0, 0.0]), fresh(scheme, mu=[0.0, 0.0]))
