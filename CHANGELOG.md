@@ -6,9 +6,13 @@
   zeppelins (including the temporal zeppelin when PGSE timing is available), and
   Gaussian-phase cylinders use a uniform bound from their quadratic exponent,
   including the eigenvalue spread under tensor-valued encoding. Pose-independent
-  compartments declare degree zero. Other oriented compartments are named in
-  the error when dispersed replay requests a bound. Point poses and the
-  dmipy-replay 0.3.4 interface remain supported.
+  compartments declare degree zero. The short-pulse long-time cylinder, the
+  Callaghan cylinder with clearance from its removable poles, and the
+  matrix-method cylinder when the projected echo's sign can be certified use
+  even Chebyshev bounds. Both capped cylinders are refused because their
+  slab factors can lose attenuation near transverse alignment. Pack-backed
+  models direct dispersed replay to the pack itself.
+  Point poses and the dmipy-replay 0.3.4 interface remain supported.
 
 - **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
   reader selects the full rotational average for eligible sphere packs, conditional axial diffusion
