@@ -35,19 +35,9 @@ def _collect_from_model(model, context_prefix=''):
             vc['_source_model'] = context
             constraints.append(vc)
 
-    # Recurse into sub-models for distributed / capped-cylinder composites
+    # Recurse into sub-models for distributed composites
     if hasattr(model, 'models'):
         for sub in model.models:
-            sub_c, sub_v, sub_d = _collect_from_model(
-                sub, context_prefix=context + '.')
-            citations.extend(sub_c)
-            constraints.extend(sub_v)
-            default_params.update(sub_d)
-
-    # Internal cylinder/plane sub-models (capped cylinder)
-    for attr in ('_cylinder_model', '_plane_model'):
-        if hasattr(model, attr):
-            sub = getattr(model, attr)
             sub_c, sub_v, sub_d = _collect_from_model(
                 sub, context_prefix=context + '.')
             citations.extend(sub_c)

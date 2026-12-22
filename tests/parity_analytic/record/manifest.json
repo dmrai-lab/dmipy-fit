@@ -792,86 +792,6 @@
     "dtype": "<f8",
     "bitwise": true
    },
-   "numpy/CC2/legacy/A": {
-    "sha256": "56af5b93bcec102afcb1b26dea5a98421088a1ad1bc8b4b5c3ad5535c1884a36",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC2/legacy/B": {
-    "sha256": "21a6c432db98d2781f9a0c51b29644c9765e7a7df0e2d01c8e6a1d54d57f17a6",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC2/pgse/A": {
-    "sha256": "3ea5bc468c08d64aa241230a5d1817ec981d367b3d97a4c335de11eda1b19496",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC2/pgse/B": {
-    "sha256": "86c9e4dd091d43ee36f0fbffac3daa2057400ad11a0a0c34704e258ee490ff97",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/legacy/A": {
-    "sha256": "a9911a405d2e03c153cd11e56b917d339e4c1efc1c044b214a6c24167bd74da1",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/legacy/B": {
-    "sha256": "30d817eaab8163577ba6ff6a7d56c2f50a59870f539078d9ee570a2eaa45e84f",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/pgse/A": {
-    "sha256": "76b85ce4b2b1cfb98b1d77e6f88a53c1d4a410e5d9ad3692e006fedcacfd25c8",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/pgse/B": {
-    "sha256": "5bdac8768a57664b44f8ca0306e8c5b7a4a4531c23924e350f4c919be5a1f0b1",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/pgse2/A": {
-    "sha256": "68b059d2eb7c7529403a3b2085200b26bc2b3289c65dc74343edec8befc44020",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
-   "numpy/CC3/pgse2/B": {
-    "sha256": "65eb02fa70fe87224c9d176d2e20f42a5c59a3477f68c27a516a2c558cc2db1e",
-    "shape": [
-     32
-    ],
-    "dtype": "<f8",
-    "bitwise": true
-   },
    "numpy/G1Ball/legacy/A": {
     "sha256": "9420e765c11c07a66c3f9215955fc99cf91fd03a03bbd4ce5e8fdf0d108d4370",
     "shape": [
@@ -5160,12 +5080,6 @@
      "numpy/C4/pgse2/A",
      "numpy/C4/pgse2/C",
      "numpy/C4x/pgse2/A",
-     "numpy/CC2/pgse/A",
-     "numpy/CC2/pgse/B",
-     "numpy/CC3/pgse/A",
-     "numpy/CC3/pgse/B",
-     "numpy/CC3/pgse2/A",
-     "numpy/CC3/pgse2/B",
      "numpy/P2/pgse/A",
      "numpy/P2/pgse/B",
      "numpy/P2/pgse/C",
@@ -5305,10 +5219,6 @@
      "numpy/C4/pgse2/B",
      "numpy/C4/pgse2/C",
      "numpy/C4x/pgse2/A",
-     "numpy/CC3/pgse/A",
-     "numpy/CC3/pgse/B",
-     "numpy/CC3/pgse2/A",
-     "numpy/CC3/pgse2/B",
      "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/A",
      "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/B",
      "numpy/G3TemporalZeppelin.spherical_mean/pgse2/A",

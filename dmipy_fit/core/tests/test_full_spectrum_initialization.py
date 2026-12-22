@@ -24,8 +24,7 @@ from dmipy_fit.core.spherical_mean_framework import (
     MultiCompartmentSphericalMeanModel)
 
 from dmipy_fit.signal_models import (
-    gaussian_models, cylinder_models, sphere_models, plane_models,
-    capped_cylinder_models)
+    gaussian_models, cylinder_models, sphere_models, plane_models)
 
 # ---------------------------------------------------------------------------
 # Acquisition schemes: name -> (builder, set-of-provided-acquisition-params)
@@ -95,11 +94,6 @@ LEAF_COMPARTMENTS = {
     'C4Cylinder': (cylinder_models.C4CylinderGaussianPhaseApproximation,
                    {'bvalues', 'gradient_directions', 'gradient_strengths',
                     'delta', 'Delta'}, False, 'CompartmentModel'),
-    'CC2CappedCyl': (capped_cylinder_models.CC2CappedCylinderStejskalTannerApproximation,
-                     {'gradient_directions', 'qvalues'}, False, 'CompartmentModel'),
-    'CC3CappedCyl': (capped_cylinder_models.CC3CappedCylinderCallaghanApproximation,
-                     {'gradient_directions', 'qvalues', 'tau'}, False,
-                     'CompartmentModel'),
     'P2Plane': (plane_models.P2PlaneStejskalTannerApproximation,
                 {'qvalues'}, True, 'NMRModel'),
     'P3Plane': (plane_models.P3PlaneCallaghanApproximation,
@@ -206,7 +200,7 @@ def _diameter_default_params(model):
     for name in model.parameter_names:
         p = name.rsplit('_', 1)[-1]
         out[name] = {'mu': [0.3, 0.5], 'alpha': 2.0, 'beta': 1.5e-6,
-                     'mean_diameter': 3e-6, 'diameter': 5e-6, 'length': 5e-6,
+                     'mean_diameter': 3e-6, 'diameter': 5e-6,
                      'lambda_par': 1.7e-9}.get(p, 0.5)
     return out
 
@@ -260,11 +254,3 @@ def test_surface_relaxivity_requires_a_size():
     # gamma-averaged closed form (paper) on a bare sphere is fine:
     OccupancyGatedModel(sphere_models.S4SphereGaussianPhaseApproximation(),
                         [IntraSphereSurfaceRelaxivity()])
-
-
-def test_capped_cylinder_length_is_fittable():
-    """CC2/CC3 expose 'length' as a real parameter (previously conflated with the
-    plane's diameter and defaulted to None -> crash)."""
-    for C in (capped_cylinder_models.CC2CappedCylinderStejskalTannerApproximation,
-              capped_cylinder_models.CC3CappedCylinderCallaghanApproximation):
-        assert 'length' in C().parameter_names

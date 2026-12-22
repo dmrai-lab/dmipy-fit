@@ -25,7 +25,7 @@ from dmipy_fit.core.spherical_mean_framework import (
 from dmipy_fit.core.spherical_harmonics_framework import (
     MultiCompartmentSphericalHarmonicsModel)
 from dmipy_fit.signal_models import (
-    gaussian_models, cylinder_models, sphere_models, capped_cylinder_models)
+    gaussian_models, cylinder_models, sphere_models)
 from dmipy_fit.signal_models.attenuation import (
     OccupancyGatedModel, TransverseRelaxation, LongitudinalRelaxation,
     SurfaceRelaxivity, IntraSphereSurfaceRelaxivity, IntraPoreSurfaceRelaxivity)
@@ -63,7 +63,7 @@ def _ball():    return gaussian_models.G1Ball()
 def _c4():      return cylinder_models.C4CylinderGaussianPhaseApproximation()
 def _s4():      return sphere_models.S4SphereGaussianPhaseApproximation()
 
-# --- complete leaf capability groups (planes excluded: NMR, non-dispersable) ---
+# Representative leaf capability groups
 _ANISO_DISPERSABLE = {
     'C1Stick': cylinder_models.C1Stick,
     'G2Zeppelin': gaussian_models.G2Zeppelin,
@@ -71,10 +71,6 @@ _ANISO_DISPERSABLE = {
     'C2Cylinder': cylinder_models.C2CylinderStejskalTannerApproximation,
     'C3Cylinder': cylinder_models.C3CylinderCallaghanApproximation,
     'C4Cylinder': cylinder_models.C4CylinderGaussianPhaseApproximation,
-    'CC2CappedCyl':
-        capped_cylinder_models.CC2CappedCylinderStejskalTannerApproximation,
-    'CC3CappedCyl':
-        capped_cylinder_models.CC3CappedCylinderCallaghanApproximation,
 }
 _ISOTROPIC = {
     'G1Ball': gaussian_models.G1Ball,
@@ -83,15 +79,13 @@ _ISOTROPIC = {
     'S3Sphere': sphere_models.S3SphereCallaghanApproximation,
     'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
 }
-_HAS_DIAMETER = {  # spatial-distribution-eligible (sphere + cylinder + capped)
+_HAS_DIAMETER = {  # spatial-distribution-eligible spheres and cylinders
     'S2Sphere': sphere_models.S2SphereStejskalTannerApproximation,
     'S3Sphere': sphere_models.S3SphereCallaghanApproximation,
     'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
     'C2Cylinder': cylinder_models.C2CylinderStejskalTannerApproximation,
     'C3Cylinder': cylinder_models.C3CylinderCallaghanApproximation,
     'C4Cylinder': cylinder_models.C4CylinderGaussianPhaseApproximation,
-    'CC2CappedCyl': _ANISO_DISPERSABLE['CC2CappedCyl'],
-    'CC3CappedCyl': _ANISO_DISPERSABLE['CC3CappedCyl'],
 }
 _NO_DIAMETER = {
     'G1Ball': gaussian_models.G1Ball, 'S1Dot': sphere_models.S1Dot,

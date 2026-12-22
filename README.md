@@ -56,7 +56,7 @@ compartment via `OccupancyGatedModel`, so any subset composes by listing more fa
 ## What's here
 
 - **Signal models** (`signal_models/`) — sticks/cylinders, sphere, Gaussian (ball/zeppelin),
-  plane, capped cylinder, tissue-response; b-tensor / free-waveform aware.
+  plane, tissue-response; b-tensor / free-waveform aware.
 - **Occupancy-gated factors** (`signal_models/attenuation.py`) — `OccupancyGatedModel` +
   `TransverseRelaxation` ($T_2$), `LongitudinalRelaxation` ($T_1$, PGSTE mixing time),
   `IntraPoreSurfaceRelaxivity`, `ExteriorSurfaceRelaxivity`. Relaxation and surface relaxivity
