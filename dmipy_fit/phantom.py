@@ -93,13 +93,85 @@ class ModelSubstrate:
             axis = (np.eye(3) if pose is None else np.asarray(pose, float).reshape(3, 3))[:, 2]
             kw["mu"] = cart2sphere(axis)[1:]
         E = np.asarray(self.model(scheme, **kw), np.float64).reshape(-1).astype(np.complex128)
-        if self.T2_s is not None:
-            TE = _echo_time(seq)
-            E = E * np.exp(-TE / self.T2_s)
-        if self.T1_s is not None:
-            TM = float(getattr(seq, "TM", 0.0) or 0.0)
-            E = E * np.exp(-TM / self.T1_s)
+        for exponent in self._relaxation_exponents(seq):
+            E = E * np.exp(exponent)
         return E
+
+    def _relaxation_exponents(self, seq):
+        if self.T2_s is not None:
+            yield -_echo_time(seq) / self.T2_s
+        if self.T1_s is not None:
+            TM = getattr(seq, "TM", None)
+            if TM is not None:
+                yield -float(TM) / self.T1_s
+
+    def angular_band(self, seq):
+        """Return (L, eps), a degree and absolute sup-norm error for response on seq.
+
+        For E(u) = exp(-a - uᵀMu), write E = exp(-min exponent) exp(-h(1+y)), where h is half the eigenvalue spread and y ∈ [-1,1].
+        On the Bernstein ellipse y = -(z+z⁻¹)/2, |z| = exp(t), the Laurent coefficients of exp(h(z+z⁻¹)/2) are nonnegative and symmetric.
+        Discarding |j| ≥ k costs at most 2 exp(-min exponent + h(cosh(t)-1) - kt); the retained terms are Chebyshev polynomials in y of axis degree ≤ 2(k-1).
+
+        The bound is uniform across measurements and uses float64. Models
+        that need an axis but lack a supported exponent are refused by name.
+        """
+        from .signal_models.cylinder_models import C1Stick, C4CylinderGaussianPhaseApproximation
+        from .signal_models.gaussian_models import G2Zeppelin, G3TemporalZeppelin
+
+        if not self.oriented:
+            return 0, 0.0
+        model = self.model
+        model_class = type(model)
+        if model_class not in (C1Stick, C4CylinderGaussianPhaseApproximation, G2Zeppelin, G3TemporalZeppelin):
+            raise ValueError(f"{self.model_name} has no supported angular band bound for dispersed replay")
+
+        scheme = self._scheme(seq)
+        params = self.params
+        if model_class is C4CylinderGaussianPhaseApproximation:
+            matrix, offset, residual = model.angular_exponent(scheme, **params)
+        else:
+            if model_class is C1Stick:
+                perpendicular = np.zeros_like(scheme.bvalues)
+            elif model_class is G2Zeppelin:
+                perpendicular = np.full_like(scheme.bvalues, params["lambda_perp"])
+            else:
+                perpendicular = model.perpendicular_diffusivity(
+                    scheme, lambda_inf=params["lambda_inf"], A=params["A"])
+            tensor = scheme.btensor()
+            matrix = (params["lambda_par"] - perpendicular)[:, None, None] * tensor
+            offset = perpendicular * np.trace(tensor, axis1=1, axis2=2)
+            residual = np.zeros_like(offset)
+
+        relaxation = tuple(self._relaxation_exponents(seq))
+        if not (np.isfinite(matrix).all() and np.isfinite(offset).all() and np.isfinite(relaxation).all()):
+            raise ValueError(f"{self.model_name} has a non-finite exponent in its angular band")
+
+        eigenvalues = np.linalg.eigvalsh(matrix)
+        spread = eigenvalues[:, -1] - eigenvalues[:, 0]
+        log_relaxation = sum(relaxation)
+        log_peak = log_relaxation - offset - eigenvalues[:, 0]
+        if not (np.isfinite(spread).all() and np.isfinite(log_peak).all()):
+            raise ValueError(f"{self.model_name} has a non-finite exponent range in its angular band")
+        if np.all(spread == 0) and np.all(residual == 0):
+            return 0, 0.0
+
+        # Half the signal budget covers truncation. Half covers float64
+        # evaluation and the cylinder's aligned-axis shortcut. The reader
+        # can amplify this residual by (lmax + 1)^2 + 1 in its projection.
+        eps = 1e-12
+        with np.errstate(divide="ignore"):
+            if not np.all(np.log(residual) + log_relaxation <= np.log(eps / 4)):
+                raise ValueError(f"{self.model_name} has an aligned-axis shortcut outside its angular error budget")
+            varies = log_peak + np.log(-np.expm1(-spread)) > np.log(eps / 2)
+        if not varies.any():
+            return 0, eps
+
+        # Take h(cosh(t)-1) = budget and solve the tail inequality for k.
+        # Using cosh(t)-1 = 2 sinh(t/2)^2 also works for small ellipses.
+        budget = log_peak[varies] + np.log(4 / eps)
+        t = 2 * np.arcsinh(np.sqrt(budget) / np.sqrt(spread[varies]))
+        degree = 2 * (int(np.ceil(np.max(2 * budget / t))) - 1)
+        return degree, eps
 
     def to_meta(self):
         m = {"id": self.name, "kind": "analytic", "m0": self.m0, "model": self.model_name, "params": dict(self.params)}

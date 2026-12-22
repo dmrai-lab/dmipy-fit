@@ -332,6 +332,20 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
         attenuation : float or array, shape(N),
             signal attenuation
         '''
+        lambda_par = kwargs.get('lambda_par', self.lambda_par)
+        lambda_inf = kwargs.get('lambda_inf', self.lambda_inf)
+        A = kwargs.get('A', self.A)
+        mu = kwargs.get('mu', self.mu)
+        D_perp = self.perpendicular_diffusivity(acquisition_scheme, lambda_inf=lambda_inf, A=A)
+        mu_cart = utils.unitsphere2cart_1d(mu)
+        return gaussian.zeppelin_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par, D_perp)
+
+    def perpendicular_diffusivity(self, acquisition_scheme, *, lambda_inf, A):
+        """Per-measurement transverse diffusivity in m²/s from the scalar PGSE timings.
+
+        The undiffusion-weighted rows use stand-in timings since their
+        diffusivity is multiplied by zero in the signal exponent.
+        """
         delta = acquisition_scheme.delta
         Delta = acquisition_scheme.Delta
 
@@ -345,18 +359,8 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
                 "with arbitrary waveform schemes; use G2Zeppelin instead."
             )
 
-        lambda_par = kwargs.get('lambda_par', self.lambda_par)
-        lambda_inf = kwargs.get('lambda_inf', self.lambda_inf)
-        A = kwargs.get('A', self.A)
-        mu = kwargs.get('mu', self.mu)
-        mu_cart = utils.unitsphere2cart_1d(mu)
-
-        # time-dependent perpendicular diffusivity per measurement, from the PGSE timing, then the zeppelin of that
-        # diffusivity under the b-tensor (a pulsed gradient or a tensor-valued encoding). A q = 0 row has no
-        # diffusion time: it reads the stand-in timing, so its attenuation is exp(-0) = 1 whatever its stated timing.
         delta, Delta = q0_safe_pgse(acquisition_scheme.bvalues, delta, Delta)
-        D_perp = gaussian.time_dependent_diffusivity(lambda_inf, A, delta, Delta)
-        return gaussian.zeppelin_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par, D_perp)
+        return gaussian.time_dependent_diffusivity(lambda_inf, A, delta, Delta)
 
     def spherical_mean(self, acquisition_scheme, **kwargs):
         """

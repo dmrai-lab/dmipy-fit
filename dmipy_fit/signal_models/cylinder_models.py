@@ -598,58 +598,14 @@ class C4CylinderGaussianPhaseApproximation(
         delta = acquisition_scheme.delta
         Delta = acquisition_scheme.Delta
 
-        # ------------------------------------------------------------------
-        # Each row is decided by what it IS, never by the other rows of the scheme:
-        #  * b = 0 (exactly): no diffusion weighting, the attenuation is exactly 1 -- whether or not the row carries
-        #    timing, and whatever the other rows are;
-        #  * a row that plays a waveform -- by how it was BUILT (``AcquisitionScheme.plays_waveform``: ``from_waveform``, a
-        #    refocused or b-tensor waveform, a user-supplied gradient), whatever scalar timing it declares or a protocol
-        #    zero-fills -- or one that rotates: the exponent of its played waveform (the Gamma_lm kernel, evaluated at
-        #    the axis ``mu``);
-        #  * a row built from PGSE parameters (``from_pgse``, ``from_pgste``): the PGSE / OGSE paths below (the
-        #    closed form), whatever samples its waveform also carries.
-        # Guard R < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
-        # ------------------------------------------------------------------
-        zero_b = np.asarray(bvals) == 0
-        _G = getattr(acquisition_scheme, '_G', None)
-        on_waveform = np.zeros(n_m, dtype=bool)
-        if _G is not None and R < 1e-3:
-            if not hasattr(acquisition_scheme, 'plays_waveform'):
-                raise TypeError("a scheme that carries a gradient waveform must say how each row was built "
-                                "(plays_waveform: PGSE parameters or a played waveform); build it with an "
-                                "AcquisitionScheme constructor")
-            ogse_row = np.zeros(n_m, dtype=bool)
-            if osc_freq is not None:
-                ogse_row = np.asarray(osc_freq) != 0     # an OGSE row is its own waveform integral below
-            on_waveform = ~zero_b & (_waveform_rows_rotate(_G) | (acquisition_scheme.plays_waveform & ~ogse_row))
+        zero_b, on_waveform = self._encoding_rows(acquisition_scheme, R)
+        independent = zero_b | on_waveform
         if on_waveform.any():
             # the exponent of the played waveform at the cylinder's finite relaxation times and the b-tensor's own
             # axial term: the same kernel as ``signal_lm``, evaluated at the axis ``mu``
             # (the exponent is summed before exponentiating: a large exponent underflows to 0, never 0 * inf)
             M, phi0 = self._kernel_exponent_terms(acquisition_scheme, diameter=diameter, lambda_par=lambda_par)
             E_waveform = np.exp(-(phi0 + np.einsum('i,mij,j->m', mu_cart, M, mu_cart)))
-        independent = zero_b | on_waveform
-        row_family = getattr(acquisition_scheme, 'row_family', None)
-        if row_family is not None:
-            # a row built as a PGSE takes the closed form, which needs its scalar timing and gradient strength; a
-            # PGSE-family row without them (e.g. a designed stimulated-echo waveform) is refused, not rerouted
-            # (only PGSE-family rows: an OGSE row is its own waveform integral below and reads no scalar timing)
-            from ..core.acquisition_scheme import PGSE_FAMILIES
-            is_pgse = np.array([str(f).removesuffix('-split') in PGSE_FAMILIES for f in row_family], dtype=bool)
-            needs_closed_form = ~independent & is_pgse & (np.ones(n_m, dtype=bool) if osc_freq is None
-                                                          else np.asarray(osc_freq) == 0)
-            unfit = np.zeros(n_m, dtype=bool)
-            for quantity in (g, delta, Delta):
-                if quantity is None:
-                    unfit |= needs_closed_form
-                else:
-                    q = np.asarray(quantity, dtype=float)
-                    unfit |= needs_closed_form & ~(np.isfinite(q) & (q > 0))
-            if unfit.any():
-                fams = sorted({str(row_family[m]) for m in np.flatnonzero(unfit)})
-                raise ValueError(f"a {'/'.join(fams)} row needs gradient strength and timing (delta, Delta) for the "
-                                 f"closed form; {int(unfit.sum())} of {n_m} rows have none; a designed waveform must "
-                                 "be built as a waveform (AcquisitionScheme.from_waveform)")
         if independent.all():
             return np.where(zero_b, 1.0, E_waveform) if on_waveform.any() else np.ones(n_m)
 
@@ -711,6 +667,116 @@ class C4CylinderGaussianPhaseApproximation(
         if on_waveform.any():
             E = np.where(on_waveform, E_waveform, E)
         return np.where(zero_b, 1.0, E)
+
+    def _encoding_rows(self, acquisition_scheme, radius):
+        """Masks of unweighted rows and rows using the full waveform exponent."""
+        bvals = acquisition_scheme.bvalues
+        n_m = acquisition_scheme.number_of_measurements
+        osc_freq = getattr(acquisition_scheme, 'oscillation_frequency', None)
+        # ------------------------------------------------------------------
+        # Each row is decided by what it IS, never by the other rows of the scheme:
+        #  * b = 0 (exactly): no diffusion weighting, the attenuation is exactly 1 -- whether or not the row carries
+        #    timing, and whatever the other rows are;
+        #  * a row that plays a waveform -- by how it was BUILT (``AcquisitionScheme.plays_waveform``: ``from_waveform``, a
+        #    refocused or b-tensor waveform, a user-supplied gradient), whatever scalar timing it declares or a protocol
+        #    zero-fills -- or one that rotates: the exponent of its played waveform (the Gamma_lm kernel, evaluated at
+        #    the axis ``mu``);
+        #  * a row built from PGSE parameters (``from_pgse``, ``from_pgste``): the PGSE / OGSE paths below (the
+        #    closed form), whatever samples its waveform also carries.
+        # Guard radius < 1e-3 excludes unphysical radii (C_geom ∝ R⁴ overflows).
+        # ------------------------------------------------------------------
+        zero_b = np.asarray(bvals) == 0
+        _G = getattr(acquisition_scheme, '_G', None)
+        on_waveform = np.zeros(n_m, dtype=bool)
+        if _G is not None and radius < 1e-3:
+            if not hasattr(acquisition_scheme, 'plays_waveform'):
+                raise TypeError("a scheme that carries a gradient waveform must say how each row was built "
+                                "(plays_waveform: PGSE parameters or a played waveform); build it with an "
+                                "AcquisitionScheme constructor")
+            ogse_row = np.zeros(n_m, dtype=bool)
+            if osc_freq is not None:
+                ogse_row = np.asarray(osc_freq) != 0     # an OGSE row is its own waveform integral below
+            on_waveform = ~zero_b & (_waveform_rows_rotate(_G) | (acquisition_scheme.plays_waveform & ~ogse_row))
+        independent = zero_b | on_waveform
+        row_family = getattr(acquisition_scheme, 'row_family', None)
+        if row_family is not None:
+            # a row built as a PGSE takes the closed form, which needs its scalar timing and gradient strength; a
+            # PGSE-family row without them (e.g. a designed stimulated-echo waveform) is refused, not rerouted
+            # (only PGSE-family rows: an OGSE row is its own waveform integral below and reads no scalar timing)
+            from ..core.acquisition_scheme import PGSE_FAMILIES
+            is_pgse = np.array([str(f).removesuffix('-split') in PGSE_FAMILIES for f in row_family], dtype=bool)
+            needs_closed_form = ~independent & is_pgse & (np.ones(n_m, dtype=bool) if osc_freq is None
+                                                          else np.asarray(osc_freq) == 0)
+            unfit = np.zeros(n_m, dtype=bool)
+            for quantity in (acquisition_scheme.gradient_strengths, acquisition_scheme.delta, acquisition_scheme.Delta):
+                if quantity is None:
+                    unfit |= needs_closed_form
+                else:
+                    q = np.asarray(quantity, dtype=float)
+                    unfit |= needs_closed_form & ~(np.isfinite(q) & (q > 0))
+            if unfit.any():
+                fams = sorted({str(row_family[m]) for m in np.flatnonzero(unfit)})
+                raise ValueError(f"a {'/'.join(fams)} row needs gradient strength and timing (delta, Delta) for the "
+                                 f"closed form; {int(unfit.sum())} of {n_m} rows have none; a designed waveform must "
+                                 "be built as a waveform (AcquisitionScheme.from_waveform)")
+        return zero_b, on_waveform
+
+    def angular_exponent(self, acquisition_scheme, *, diameter, lambda_par):
+        """Return (matrix, offset, residual) for exp(-offset - u.T @ matrix @ u).
+
+        The exponent is dimensionless, u is the unit cylinder axis, diameter is
+        in m and lambda_par is in m²/s. The residual is an absolute signal
+        bound for the aligned-axis shortcut in the collinear OGSE path.
+        """
+        scheme = acquisition_scheme
+        zero_b, on_waveform = self._encoding_rows(scheme, diameter / 2.0)
+        n = np.asarray(scheme.gradient_directions, dtype=float)
+        direction_tensor = n[:, :, None] * n[:, None, :]
+        direction_norm_sq = np.einsum('mi,mi->m', n, n)
+        axial = scheme.bvalues * lambda_par
+        matrix = axial[:, None, None] * direction_tensor
+        offset = np.zeros_like(axial)
+        residual = np.zeros_like(axial)
+        if on_waveform.any():
+            waveform_matrix, waveform_offset = self._kernel_exponent_terms(
+                scheme, diameter=diameter, lambda_par=lambda_par)
+            matrix[on_waveform] = waveform_matrix[on_waveform]
+            offset[on_waveform] = waveform_offset[on_waveform]
+        scalar_rows = ~zero_b & ~on_waveform
+        frequency = scheme.oscillation_frequency
+        ogse = scalar_rows & (frequency != 0) if frequency is not None else np.zeros_like(scalar_rows)
+        pgse = scalar_rows & ~ogse
+        if pgse.any():
+            g = scheme.gradient_strengths[pgse]
+            delta, Delta = scheme.delta[pgse], scheme.Delta[pgse]
+            # Read the existing PGSE formula at a lower amplitude only when
+            # necessary to take its log. The exponent scales exactly as G².
+            scale = np.ones_like(g)
+            while True:
+                signal = cylinder.gaussian_phase(
+                    g * scale, delta, Delta, diameter, self.diffusion_perpendicular,
+                    gamma=self.gyromagnetic_ratio)
+                small = signal < np.finfo(float).tiny
+                if not small.any():
+                    break
+                scale[small] *= 0.5
+            across = -np.log(signal) / scale**2
+            offset[pgse] = across * direction_norm_sq[pgse]
+            matrix[pgse] -= across[:, None, None] * direction_tensor[pgse]
+        for m in np.flatnonzero(ogse):
+            if scheme.gradient_strengths[m] == 0 or direction_norm_sq[m] == 0:
+                continue  # the forward skips the transverse term at zero strength
+            G, dt = scheme.waveform_of(m)
+            transverse = perpendicular_exponent_tensor(
+                G, dt, diameter, self.diffusion_perpendicular, gamma=self.gyromagnetic_ratio)
+            offset[m] = np.trace(transverse)
+            matrix[m] -= transverse
+            # At exact alignment the forward shortcuts the transverse term.
+            plane = np.eye(3) - direction_tensor[m] / direction_norm_sq[m]
+            deviation = np.sum((plane @ transverse) * plane)
+            residual[m] = np.exp(-axial[m] * direction_norm_sq[m]) * abs(np.expm1(-deviation))
+        matrix[zero_b] = 0.0
+        return matrix, offset, residual
 
     def signal_from_gamma_lm(self, acquisition_scheme, **kwargs):
         """Evaluate cylinder GPA signal via the fast-eigenmode Gamma_lm path.
