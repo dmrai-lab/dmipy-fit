@@ -78,7 +78,7 @@ class TestParameterBoundaries:
         (G1Ball(),                     {"lambda_iso": 2e-9}),
         (G2Zeppelin(),                 {"mu": [0., 0.], "lambda_par": 2e-9, "lambda_perp": 1e-9}),
         (C1Stick(),                    {"mu": [0., 0.], "lambda_par": 2e-9}),
-        (C3CylinderCallaghanApproximation(),
+        (C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9),
                                        {"mu": [0., 0.], "lambda_par": 2e-9, "diameter": 4e-6}),
         (S2SphereStejskalTannerApproximation(), {"diameter": 10e-6}),
         (S1Dot(),                      {}),
@@ -110,7 +110,7 @@ class TestParameterBoundaries:
         scheme = acquisition_scheme_from_bvalues(bvals, bvecs, 0.01, 0.03)
 
         E_stick = C1Stick()(scheme, mu=mu_z, lambda_par=D)
-        E_c3 = C3CylinderCallaghanApproximation()(
+        E_c3 = C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)(
             scheme, mu=mu_z, lambda_par=D, diameter=1e-9)
 
         npt.assert_allclose(
@@ -131,7 +131,7 @@ class TestParameterBoundaries:
         scheme = acquisition_scheme_from_bvalues(bvals, bvecs, 0.01, 0.03)
 
         E_stick = C1Stick()(scheme, mu=mu_z, lambda_par=D)
-        E_c3 = C3CylinderCallaghanApproximation()(
+        E_c3 = C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)(
             scheme, mu=mu_z, lambda_par=D, diameter=1e-9)
 
         # Both should be ~1.0 (stick perpendicular is exactly 1)

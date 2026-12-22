@@ -11,6 +11,8 @@ This is the "cover our bases" test: it is registry-driven so the combinatorial
 space is explicit and extensible. See the module-level registries below; the
 compatibility rules they encode come from the model/scheme/framework mapping.
 """
+from functools import partial
+
 import numpy as np
 import pytest
 
@@ -88,10 +90,10 @@ LEAF_COMPARTMENTS = {
     'C2Cylinder': (cylinder_models.C2CylinderStejskalTannerApproximation,
                    {'bvalues', 'gradient_directions', 'qvalues'}, False,
                    'CompartmentModel'),
-    'C3Cylinder': (cylinder_models.C3CylinderCallaghanApproximation,
+    'C3Cylinder': (partial(cylinder_models.C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9),
                    {'bvalues', 'gradient_directions', 'qvalues', 'tau'}, False,
                    'CompartmentModel'),
-    'C4Cylinder': (cylinder_models.C4CylinderGaussianPhaseApproximation,
+    'C4Cylinder': (partial(cylinder_models.C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9),
                    {'bvalues', 'gradient_directions', 'gradient_strengths',
                     'delta', 'Delta'}, False, 'CompartmentModel'),
     'P2Plane': (plane_models.P2PlaneStejskalTannerApproximation,
@@ -209,7 +211,7 @@ def test_dd2poisson_wraps_anisotropic_compartment():
     """Regression: DD2Poisson's mean-diameter param was named 'mu' and collided
     with the fibre orientation. Renamed to 'mean_diameter' -> Poisson now works
     on an oriented compartment and pins the correct fibre axis."""
-    pd = DD2PoissonDistributed(models=[cylinder_models.C3CylinderCallaghanApproximation()])
+    pd = DD2PoissonDistributed(models=[cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)])
     assert 'DD2Poisson_1_mean_diameter' in pd.parameter_names
     assert pd.mu_param == 'C3CylinderCallaghanApproximation_1_mu'   # fibre axis
     mc = MultiCompartmentModel(models=[pd])
@@ -223,7 +225,7 @@ def test_dd1gamma_isotropic_and_anisotropic():
     """Gamma distribution over an isotropic (sphere) and an anisotropic
     (cylinder) compartment both construct and simulate."""
     for base in (sphere_models.S4SphereGaussianPhaseApproximation(),
-                 cylinder_models.C4CylinderGaussianPhaseApproximation()):
+                 cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)):
         gd = DD1GammaDistributed(models=[base])
         mc = MultiCompartmentModel(models=[gd])
         sig = np.asarray(mc.simulate_signal(

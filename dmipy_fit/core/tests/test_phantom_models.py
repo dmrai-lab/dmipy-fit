@@ -202,7 +202,7 @@ def test_cylinder_angular_exponent_matches_response(encoding):
         direction = np.array([[1., 1., 0.]]) / np.sqrt(2)
         seq = sequences.pgse(direction, 5e-3, 15e-3, bvalues=[2e9], TE=25e-3, slew_rate=np.inf)
         scheme = AcquisitionScheme(seq, require_b0=False)
-    model = C4CylinderGaussianPhaseApproximation()
+    model = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
     params = dict(lambda_par=3e-9, diameter=10e-6)
     form = ModelSubstrate(model, m0=1., T2_s=0.08, **params)
     matrix, offset, _ = model.angular_exponent(scheme, **params)

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- C3 (`C3CylinderCallaghanApproximation`), C4 (`C4CylinderGaussianPhaseApproximation`),
+  and C5 (`C5CylinderMatrixMethod`) require `diffusion_perpendicular` at construction.
+  Supply the diffusivity across the cylinder axis in m²/s. To reproduce the previous
+  signal, pass `diffusion_perpendicular=1.7e-9`. Pass the same argument to the
+  `charmed`, `axcaliber`, and `active_ax` factories. `lambda_par` controls axial
+  diffusivity independently.
+
 - Replay families resolve their manifest and lazy pack reads at the same Hub
   commit. Simulator constants in the citation audit use the public resolver.
 
