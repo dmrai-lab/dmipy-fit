@@ -49,12 +49,28 @@ def _scheme():
     return AcquisitionScheme.from_pgse(np.array(bvals), np.array(gd), delta, Delta)
 
 
+def _reader_takes_estimator():
+    """Whether the installed reader's ``replay`` takes an ``estimator`` keyword (dmipy-replay with the symmetry
+    read); a reader without it has only the plain walker mean, which is what ``estimator="naive"`` names."""
+    import inspect
+    from dmipy_replay.replay.replay import ReplayPack
+    return "estimator" in inspect.signature(ReplayPack.replay).parameters
+
+
+def _naive_read(pack, scheme, **kw):
+    """The reader's PLAIN-MEAN read of the scheme: the kernel :class:`PackCoefficients` compiles, pinned by name
+    where the reader has more than one estimator (its default may be an orientation average)."""
+    if _reader_takes_estimator():
+        kw["estimator"] = "naive"
+    return pack.replay(scheme.sequence, **kw)
+
+
 def test_engine_matches_pack_replay(dataset):
     "The family's compiled contraction reproduces the engine pack.replay exactly (the same projection, the same kernel)."
     fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset, allow_uncertified=True)
     pk = fam.packs[0]
     scheme = _scheme()
-    ref = np.abs(np.asarray(pk.replay(scheme.sequence, tissue=None, complex_signal=True, tol=None)))
+    ref = np.abs(np.asarray(_naive_read(pk, scheme, tissue=None, complex_signal=True, tol=None)))
     coeffs = fam._pk[0]
     assert coeffs.K == pk.K and coeffs.C.shape == (pk.n_walkers, pk.K + 2, 3)
     got = np.abs(coeffs.signal(coeffs.compile(scheme._G, float(scheme._dt))))
@@ -92,15 +108,15 @@ def test_a_windowed_pack_is_contracted_window_by_window():
     assert coeffs.C.shape[1] == 2 * (pk.K + 2) and coeffs.windows_reached(scheme._G.shape[1], float(scheme._dt)) == 2
     W = coeffs.compile(scheme._G, float(scheme._dt))
     assert W.shape[0] == 2 * (pk.K + 2) * 3
-    ref = np.asarray(pk.replay(scheme.sequence, tissue=None, complex_signal=True, tol=None))
+    ref = np.asarray(_naive_read(pk, scheme, tissue=None, complex_signal=True, tol=None))
     npt.assert_allclose(coeffs.signal(W), ref, atol=2e-6)
     gate, dt = np.ones(scheme._G.shape[1]), float(scheme._dt)
-    ref_rho = np.asarray(pk.replay(scheme.sequence, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None))
+    ref_rho = np.asarray(_naive_read(pk, scheme, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None))
     npt.assert_allclose(coeffs.signal(W, rho_over_D=2e-5 / D0, gate=gate, dt_gate=dt), ref_rho, atol=5e-6)
     short = AcquisitionScheme.from_pgse(np.array([0.0, 2e9]), np.array([[1., 0, 0]] * 2), 5e-3, 15e-3)   # 20 ms: window 0
     W0 = coeffs.compile(short._G, float(short._dt))
     assert W0.shape[0] == (pk.K + 2) * 3
-    npt.assert_allclose(coeffs.signal(W0), pk.replay(short.sequence, tissue=None, complex_signal=True, tol=None), atol=2e-6)
+    npt.assert_allclose(coeffs.signal(W0), _naive_read(pk, short, tissue=None, complex_signal=True, tol=None), atol=2e-6)
 
 
 def test_c6_s6_physical_and_monotonic(dataset):
@@ -132,7 +148,7 @@ def test_surface_relaxivity_uses_replay_knob(dataset):
     Er = s6(scheme, diameter=6e-6, surface_relaxivity=2e-5)      # rho = 20 um/s
     assert np.all(Er <= E0 + 1e-9) and Er[0] < 1.0               # surface relaxation lowers signal (incl b0)
     # engine cross-check on the same pack (exact rho path)
-    ref = np.abs(np.asarray(pk.replay(scheme.sequence, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None)))
+    ref = np.abs(np.asarray(_naive_read(pk, scheme, tissue=Tissue(rho2=2e-5), complex_signal=True, tol=None)))
     npt.assert_allclose(Er, ref, atol=5e-6)                       # the same exact kernel, the same gate to the echo
 
 
@@ -160,27 +176,21 @@ def test_sphere_diameter_fit_recovers(dense_sphere_ds):
     npt.assert_allclose(d, 7e-6, atol=1.0e-6)
 
 
-def _reader_checks_certificate():
-    import inspect
-    from dmipy_replay.replay.replay import read_rpk as reader
-    return "allow_uncertified" in inspect.signature(reader).parameters
-
-
-def test_an_uncertified_pack_is_refused_by_default(dataset):
-    """A pack built here states no certificate: a reader that checks certificates (dmipy-replay 0.3 on) refuses it
-    unless the caller opts in, through every entry point."""
-    if not _reader_checks_certificate():
-        pytest.skip("this dmipy-replay (0.2 line) has no certificate check and no allow_uncertified keyword")
-    import glob, os
-    mc_replay._FAMILY_CACHE.clear()
-    path = sorted(glob.glob(os.path.join(dataset, "**", "sphere", "*.rpk"), recursive=True))[0]
+def test_an_uncertified_pack_is_refused_by_default(tmp_path):
+    """A pack with its fidelity certificate removed requires opt-in at each entry point."""
+    pack = build_public_pack("sphere", 6e-6, D0)
+    metadata = dict(pack.meta)
+    metadata.pop("fidelity", None)
+    path = tmp_path / "canonical" / f"D0-{D0*1e9:.2f}e-9" / "sphere" / "d06.00um.rpk"
+    path.parent.mkdir(parents=True)
+    write_rpk(str(path), dict(pack.arrays), metadata)
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         mc_replay.read_rpk(path)
-    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=dataset)       # lazy: refused on first read
+    fam = mc_replay.load_replay_family("sphere", D0, dataset_dir=str(tmp_path))       # lazy: refused on first read
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         fam.packs[0]
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
-        sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset)(_scheme(), diameter=7e-6)
+        sphere_models.S6MonteCarloReplaySphere(dataset_dir=str(tmp_path))(_scheme(), diameter=7e-6)
     from dmipy_fit.signal_models.replay_models import MonteCarloReplay
     with pytest.raises(ValueError, match="columnar_fidelity_absent"):
         MonteCarloReplay(path)

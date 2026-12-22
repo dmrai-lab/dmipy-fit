@@ -26,8 +26,33 @@ def stated_envelope():
                     rho2_max=1e-4, max_refocusing_pulses=None)
 
 
-def build_public_pack(shape, diameter_m, D0, *, n_walkers=1500, seed=7, K=48, blt_temporal_K=32, T_max=60e-3):
-    key = (shape, float(diameter_m), float(D0), int(n_walkers), int(seed), int(K), int(blt_temporal_K), float(T_max))
+def _with_gaussian_axis(walk, diffusivity, seed):
+    """Replace the open-z walk by independent Gaussian increments on the physics grid."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    step = walk.dt_sim
+    n_steps = round(walk.T / step)
+    increments = np.random.default_rng(seed).normal(
+        scale=np.sqrt(2 * diffusivity * step), size=(walk.n_walkers, n_steps))
+    omega = np.pi * np.arange(1, walk.K + 1) / walk.T
+    edges = np.arange(n_steps + 1) * step
+    # The derivative of the piecewise-linear path is constant on each step.
+    # Integrating that slope against cosine gives the sine bands of its bridge.
+    cosine_mean = np.diff(np.sin(edges[:, None] * omega), axis=0) / (step * omega)
+    positions = walk.position_coeffs.copy()
+    positions[:, 0, 1, 2] = increments.sum(axis=1)
+    positions[:, 0, 2:, 2] = (increments @ cosine_mean) * (np.sqrt(2 / walk.T) / omega)
+    qv = walk.qv_positions.copy()
+    qv[:, 0, 2] = np.einsum("ni,ni->n", increments, increments)
+    return replace(walk, position_coeffs=positions, qv_positions=qv)
+
+
+def build_public_pack(shape, diameter_m, D0, *, n_walkers=1500, seed=7, K=48, blt_temporal_K=32,
+                      T_max=60e-3, axial_diffusion=False):
+    key = (shape, float(diameter_m), float(D0), int(n_walkers), int(seed), int(K), int(blt_temporal_K),
+           float(T_max), axial_diffusion)
     if key not in _BUILT:
         import dmipy_sim as d
         from dmipy_sim.replay.bank import build_replay_pack
@@ -37,8 +62,13 @@ def build_public_pack(shape, diameter_m, D0, *, n_walkers=1500, seed=7, K=48, bl
              "plane": lambda: d.Box1D(length=float(diameter_m))}[shape]()
         walk = d.walk(d.spec.spec_of(g), int(n_walkers), float(T_max), diffusivity=float(D0), seed=int(seed),
                       K=int(K), require_gpu=False, envelope=walk_envelope())
+        provenance = {"diameter_m": float(diameter_m), "shape": shape}
+        if axial_diffusion:
+            assert shape == "cylinder"
+            walk = _with_gaussian_axis(walk, float(D0), int(seed))
+            provenance["axial_diffusion"] = {"step_s": walk.dt_sim, "increment_law": "independent_gaussian"}
         _BUILT[key] = build_replay_pack(walk, id=f"test/{shape}/d{diameter_m * 1e6:05.2f}um", license="CC0",
                                         citation="test", K=int(K), blt_temporal_K=int(blt_temporal_K),
                                         envelope=stated_envelope(),
-                                        provenance={"diameter_m": float(diameter_m), "shape": shape})
+                                        provenance=provenance)
     return _BUILT[key]

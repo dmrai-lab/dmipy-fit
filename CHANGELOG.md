@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
+  reader selects the full rotational average for eligible sphere packs, conditional axial diffusion
+  for eligible cylinders, the axial orbit average, or its naive read. The model uses all stored
+  bands (`tol=None`) and passes through transverse surface relaxivity.
+  The amplitude of the echo's RF pathway (1/2 for a stimulated echo) and the voxel's
+  own dephasing on an unbalanced encoding are left out, as in every other compartment. The full rotational average
+  is pose-independent to roundoff. Exactly transverse encodings can switch a cylinder with declared
+  axial diffusion to the axial orbit, following the reader's rule. `last_estimator` and
+  `last_estimator_reason` describe the read, including the plain mean in dmipy-replay 0.3.4.
+  **Pass `estimator="naive"` for the previous compiled speed and values.** For 1,500 walkers, 48 bands and
+  nine measurements, a warmed sphere call on one CPU thread
+  took 86.9 ms with `auto` and 28.5 ms with `naive` (median of five batches of 30 calls).
+
 - **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
   made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9 m^2/s:
   -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).

@@ -772,6 +772,14 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         never by its samples. A family that is neither is refused by name."""
         return np.array([_builds_a_waveform(f) for f in self.row_family], dtype=bool)
 
+    def waveform_on_shared_grid(self):
+        """Return effective gradients (T/m) in acquisition order and the shared step (s).
+
+        A protocol with different grids holds each gradient sample on the
+        finest step and zero-pads each sequence after its readout.
+        """
+        return self._G, self._dt
+
     def waveform_of(self, m):
         """``(G_eff, dt)`` of measurement ``m``: its sequence's effective gradient row and step."""
         for seq, rows in zip(self.protocol, self.protocol.rows):
