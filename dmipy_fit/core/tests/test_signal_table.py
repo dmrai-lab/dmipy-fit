@@ -115,6 +115,12 @@ def test_cylinder_separable_axial_diffusivity():
     difference = (table(scheme, **{**parameters, "lambda_par": 2.201e-9}) -
                   table(scheme, **{**parameters, "lambda_par": 2.199e-9})) / 2e-12
     np.testing.assert_allclose(table.signal_derivatives(scheme, **parameters)["lambda_par"], difference, rtol=2e-6)
+    # The table's own axis is 4 um long, so a derivative that forgets the length is wrong by 2.5e5.
+    h = 1e-10
+    difference = (table(scheme, **{**parameters, "diameter": parameters["diameter"] + h}) -
+                  table(scheme, **{**parameters, "diameter": parameters["diameter"] - h})) / (2 * h)
+    np.testing.assert_allclose(table.signal_derivatives(scheme, **parameters)["diameter"], difference,
+                               rtol=1e-5, atol=1e-5 * np.abs(difference).max())
 
 
 def test_fit_uses_the_table_derivative_from_both_kinds_of_start(curved_table, monkeypatch):
