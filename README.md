@@ -31,6 +31,8 @@ fit = ball_stick.fit(scheme, data, solver="jax")     # whole slice on GPU
 intra_fraction = fit.fitted_parameters["partial_volume_1"]
 ```
 
+For nonnegative dictionary fits, see the [AMICO guide](docs/amico.md).
+
 For repeated CPU fits on the same acquisition, build a compartment table once.
 The axis bounds and fixed parameters are in SI units.
 

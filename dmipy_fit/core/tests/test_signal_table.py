@@ -176,6 +176,17 @@ def test_replay_table_retains_walk_uncertainty_at_nodes(monkeypatch):
         table.node_standard_errors[len(table.grid[0]) // 2],
         np.mean(table.node_standard_errors[[0, -1]], axis=0), rtol=2e-14)
 
+    from dmipy_fit.optimizers.amico import AMICOConfig
+
+    replay_model = MultiCompartmentModel([table])
+    config = AMICOConfig((tuple({"diameter": d} for d in diameters),),
+                         l2=0, l1=0, direction=None, l1_compartments=())
+    responses = np.column_stack([table(scheme, diameter=d) for d in diameters])
+    truth = np.array([0.3, 0.7])
+    result = replay_model.fit(scheme, responses @ truth, solver="amico", amico=config)
+    tol = 32 * np.finfo(float).eps * np.linalg.cond(responses)
+    np.testing.assert_allclose(result.weights[0], truth, rtol=0, atol=tol)
+
     model = MonteCarloReplay(packs[0])
     expected = packs[0].replay(scheme.sequence, orientation=(0., 0., 1.), tol=None)
     signal, se = model.signal_with_standard_error(scheme, mu=[0., 0.])
