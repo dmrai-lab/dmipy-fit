@@ -1,11 +1,11 @@
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import IsotropicSignalModelProperties
-from ..core.constants import CONSTANTS
 from dmipy_analytic.constants import GAMMA
 from dmipy_analytic.restricted import sphere
 import numpy as np
 
 from ..core.constants import DIAMETER_SCALING
+from ._kernel_lm import require_stated_diffusivity
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
 
 __all__ = [
@@ -155,10 +155,8 @@ class S3SphereCallaghanApproximation(
     ----------
     diameter : float
         Distance between the two plates in meters.
-    diffusion_constant : float,
-        The diffusion constant of the water particles between the two planes.
-        The default value is the approximate diffusivity of water inside axons
-        as 1.7e-9 m^2/s.
+    diffusion_constant : float
+        Required diffusivity of the water particles inside the sphere in m^2/s.
     number_of_roots : integer,
         The number of roots for the Callaghan approximation.
     """
@@ -169,10 +167,7 @@ class S3SphereCallaghanApproximation(
              'journal': 'Journal of Magnetic Resonance, Series A',
              'year': 1995, 'doi': '10.1006/jmra.1995.1055'}
         ],
-        'default_parameters': {
-            'diffusion_constant': {'value': 1.7e-9, 'unit': 'm^2/s',
-                                   'source_key': 'beaulieu2002'},
-        },
+        'default_parameters': {},
     }
     _validity_constraints = [
         {'id': 'SGP', 'name': 'Short Gradient Pulse approximation',
@@ -201,13 +196,14 @@ class S3SphereCallaghanApproximation(
     def __init__(
         self,
         diameter=None,
-        diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+        diffusion_constant=None,
         number_of_roots=25,
         number_of_functions=16,
     ):
 
         self.diameter = diameter
-        self.Dintra = diffusion_constant
+        self.Dintra = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.number_of_roots = number_of_roots
         self.number_of_functions = number_of_functions
 
@@ -243,6 +239,11 @@ class S4SphereGaussianPhaseApproximation(
     ``required_precision = 'float64'``: in the SANDI spherical-mean fit
     (``tests/test_sm_recovery.py``) ``solver='jax'`` in float32 recovers the
     sphere diameter to 0.898 of the truth where float64 recovers 0.997.
+
+    Parameters
+    ----------
+    diffusion_constant : float
+        Required diffusivity of the water particles inside the sphere in m^2/s.
     """
     required_precision = 'float64'
     _citations = {
@@ -252,10 +253,7 @@ class S4SphereGaussianPhaseApproximation(
              'journal': 'Journal of Magnetic Resonance, Series A',
              'year': 1993, 'doi': '10.1006/jmra.1993.1184'}
         ],
-        'default_parameters': {
-            'diffusion_constant': {'value': 1.7e-9, 'unit': 'm^2/s',
-                                   'source_key': 'beaulieu2002'},
-        },
+        'default_parameters': {},
     }
     _validity_constraints = [
         {'id': 'GPA', 'name': 'Gaussian Phase Approximation',
@@ -284,9 +282,10 @@ class S4SphereGaussianPhaseApproximation(
 
     def __init__(
         self, diameter=None,
-        diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+        diffusion_constant=None,
     ):
-        self.diffusion_constant = diffusion_constant
+        self.diffusion_constant = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.gyromagnetic_ratio = GAMMA
         self.diameter = diameter
 
@@ -455,6 +454,8 @@ class S5SphereMatrixMethod(ModelProperties, IsotropicSignalModelProperties):
     ----------
     diameter : float
         sphere diameter in meters.
+    diffusion_constant : float
+        Required diffusivity of the water particles inside the sphere in m^2/s.
     n_modes : int, optional
         Laplacian eigenmodes kept (accuracy knob; default 16 is converged well below 1e-4 for typical
         b). Increase for very high q or short gradient pulses. Mapped onto
@@ -498,10 +499,11 @@ class S5SphereMatrixMethod(ModelProperties, IsotropicSignalModelProperties):
     _model_type = 'CompartmentModel'
 
     def __init__(self, diameter=None,
-                 diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+                 diffusion_constant=None,
                  n_modes=16):
         self.diameter = diameter
-        self.diffusion_constant = diffusion_constant
+        self.diffusion_constant = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.n_modes = int(n_modes)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):

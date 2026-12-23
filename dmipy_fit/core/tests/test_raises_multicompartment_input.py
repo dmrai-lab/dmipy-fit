@@ -11,7 +11,7 @@ import numpy as np
 
 def test_raise_combination_NRM_and_others():
     ball = gaussian_models.G1Ball()
-    plane = plane_models.P3PlaneCallaghanApproximation()
+    plane = plane_models.P3PlaneCallaghanApproximation(diffusion_constant=1.7e-9)
 
     assert_raises(
         ValueError, modeling_framework.MultiCompartmentModel,
@@ -19,7 +19,7 @@ def test_raise_combination_NRM_and_others():
 
 
 def test_raise_NRMmodel_in_spherical_mean():
-    plane = plane_models.P3PlaneCallaghanApproximation()
+    plane = plane_models.P3PlaneCallaghanApproximation(diffusion_constant=1.7e-9)
     assert_raises(
         ValueError,
         modeling_framework.MultiCompartmentSphericalMeanModel,

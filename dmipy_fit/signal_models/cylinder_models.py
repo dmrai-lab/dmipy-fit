@@ -11,7 +11,8 @@ from dmipy_analytic.restricted.matrix_method import cylinder_neumann_roots
 from ..utils import utils
 from ..core.modeling_framework import ModelProperties
 from ..core.signal_model_properties import AnisotropicSignalModelProperties
-from ._kernel_lm import GaussianKernelLM, require_diffusivity, require_set
+from ._kernel_lm import (GaussianKernelLM, require_diffusivity, require_set,
+                         require_stated_diffusivity)
 from ._matrix_adapter import matrix_signal, matrix_signal_batch, pgse_waveform
 from ._q0 import q0_safe_pgse
 from ..utils.sh_basis import real_sh_tournier, symmetric_sphere
@@ -326,16 +327,6 @@ class C2CylinderStejskalTannerApproximation(
         return E
 
 
-def _require_diffusion_perpendicular(value, model_name):
-    """Return the supplied transverse diffusivity in m^2/s or explain how to supply it."""
-    if value is None:
-        raise TypeError(
-            f"{model_name} requires diffusion_perpendicular in m^2/s, "
-            f"for example {model_name}(diffusion_perpendicular=1.7e-9)"
-        )
-    return value
-
-
 class C3CylinderCallaghanApproximation(
         ModelProperties, AnisotropicSignalModelProperties):
     r""" The Callaghan model - a cylinder with finite radius - typically
@@ -415,8 +406,8 @@ class C3CylinderCallaghanApproximation(
     ):
         self.mu = mu
         self.lambda_par = lambda_par
-        self.diffusion_perpendicular = _require_diffusion_perpendicular(
-            diffusion_perpendicular, type(self).__name__)
+        self.diffusion_perpendicular = require_stated_diffusivity(
+            diffusion_perpendicular, 'diffusion_perpendicular', type(self).__name__)
         self.diameter = diameter
         self.number_of_roots = number_of_roots
         self.number_of_functions = number_of_functions
@@ -549,8 +540,8 @@ class C4CylinderGaussianPhaseApproximation(
     ):
         self.mu = mu
         self.lambda_par = lambda_par
-        self.diffusion_perpendicular = _require_diffusion_perpendicular(
-            diffusion_perpendicular, type(self).__name__)
+        self.diffusion_perpendicular = require_stated_diffusivity(
+            diffusion_perpendicular, 'diffusion_perpendicular', type(self).__name__)
         self.gyromagnetic_ratio = GAMMA
         self.diameter = diameter
 
@@ -1143,8 +1134,8 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
         self.mu = mu
         self.lambda_par = lambda_par
         self.diameter = diameter
-        self.diffusion_perpendicular = _require_diffusion_perpendicular(
-            diffusion_perpendicular, type(self).__name__)
+        self.diffusion_perpendicular = require_stated_diffusivity(
+            diffusion_perpendicular, 'diffusion_perpendicular', type(self).__name__)
         self.n_modes = int(n_modes)
 
     @staticmethod

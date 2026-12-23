@@ -46,7 +46,7 @@ def test_sphere_gaussian_phase_profile_narrow_pulse_not_restricted(
 
     vangelderen = (
         sphere_models.S4SphereGaussianPhaseApproximation(
-            diameter=diameter)
+            diffusion_constant=diffusion_perpendicular, diameter=diameter)
     )
     E_vangelderen = vangelderen(scheme)
     E_free_diffusion = np.exp(-scheme.bvalues * diffusion_perpendicular)

@@ -16,6 +16,9 @@ Each valid combination must construct and produce a finite, physical
 single-voxel signal; each invalid combination must raise the expected error type
 (never silently misrepresent).
 """
+
+from typing import Any, Callable
+
 import numpy as np
 import pytest
 
@@ -67,10 +70,11 @@ def _c3():
 def _c4():
     return cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
 
-def _s4():      return sphere_models.S4SphereGaussianPhaseApproximation()
+def _s3():      return sphere_models.S3SphereCallaghanApproximation(diffusion_constant=1.7e-9)
+def _s4():      return sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)
 
 # Representative leaf capability groups
-_ANISO_DISPERSABLE = {
+_ANISO_DISPERSABLE: dict[str, Callable[[], Any]] = {
     'C1Stick': cylinder_models.C1Stick,
     'G2Zeppelin': gaussian_models.G2Zeppelin,
     'G3TemporalZeppelin': gaussian_models.G3TemporalZeppelin,
@@ -78,22 +82,22 @@ _ANISO_DISPERSABLE = {
     'C3Cylinder': _c3,
     'C4Cylinder': _c4,
 }
-_ISOTROPIC = {
+_ISOTROPIC: dict[str, Callable[[], Any]] = {
     'G1Ball': gaussian_models.G1Ball,
     'S1Dot': sphere_models.S1Dot,
     'S2Sphere': sphere_models.S2SphereStejskalTannerApproximation,
-    'S3Sphere': sphere_models.S3SphereCallaghanApproximation,
-    'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
+    'S3Sphere': _s3,
+    'S4Sphere': _s4,
 }
-_HAS_DIAMETER = {  # spatial-distribution-eligible spheres and cylinders
+_HAS_DIAMETER: dict[str, Callable[[], Any]] = {  # spatial-distribution-eligible spheres and cylinders
     'S2Sphere': sphere_models.S2SphereStejskalTannerApproximation,
-    'S3Sphere': sphere_models.S3SphereCallaghanApproximation,
-    'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
+    'S3Sphere': _s3,
+    'S4Sphere': _s4,
     'C2Cylinder': cylinder_models.C2CylinderStejskalTannerApproximation,
     'C3Cylinder': _c3,
     'C4Cylinder': _c4,
 }
-_NO_DIAMETER = {
+_NO_DIAMETER: dict[str, Callable[[], Any]] = {
     'G1Ball': gaussian_models.G1Ball, 'S1Dot': sphere_models.S1Dot,
     'C1Stick': cylinder_models.C1Stick, 'G2Zeppelin': gaussian_models.G2Zeppelin,
     'G3TemporalZeppelin': gaussian_models.G3TemporalZeppelin,
@@ -270,11 +274,11 @@ _COMBOS = {
 # the Gaussian-phase restriction models (S4/C4) handle PGSE/PGSTE/OGSE via their
 # scalar/OGSE branches and multidimensional b-tensor (STE/PTE) via the
 # waveform per-component (sphere) / gamma_lm (cylinder) path.
-_ALL_SCHEME_MODELS = {
+_ALL_SCHEME_MODELS: dict[str, Callable[[], Any]] = {
     'G1Ball': gaussian_models.G1Ball,
     'C1Stick': cylinder_models.C1Stick,
     'G2Zeppelin': gaussian_models.G2Zeppelin,
-    'S4Sphere': sphere_models.S4SphereGaussianPhaseApproximation,
+    'S4Sphere': _s4,
     'C4Cylinder': _c4,
 }
 
@@ -310,7 +314,7 @@ def test_s4_waveform_matches_analytic_pgse_in_colinear_limit():
     from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
     pgse = AcquisitionScheme.from_pgse(_bcat, _dcat, delta=0.006, Delta=0.03,
                                        n_t=6000)
-    s4 = sphere_models.S4SphereGaussianPhaseApproximation()
+    s4 = sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)
     E_analytic = np.asarray(s4(pgse, diameter=8e-6))            # scalar PGSE path
     # dropping the scalar gradient_strengths forces the general-waveform
     # per-component path; for this colinear (rank-1) waveform it must reduce to
@@ -331,7 +335,7 @@ def test_gaussianphase_btensor_block_consistent_in_mixed_scheme():
     mixed = pgse + ste
     n = ste.number_of_measurements
     for cls, kw in (
-        (sphere_models.S4SphereGaussianPhaseApproximation, {'diameter': 8e-6}),
+        (_s4, {'diameter': 8e-6}),
         (_c4,
          {'mu': [0.3, 0.5], 'lambda_par': 1.7e-9, 'diameter': 8e-6})):
         m = cls()

@@ -39,6 +39,6 @@ def test_p2plane_jax_matches_numpy(d):
 
 @pytest.mark.parametrize("d", [2e-6, 5e-6, 1e-5])
 def test_p3plane_jax_matches_numpy(d):
-    p3 = P3PlaneCallaghanApproximation()
+    p3 = P3PlaneCallaghanApproximation(diffusion_constant=1.7e-9)
     E_jax = np.asarray(_make_p3plane_jax_fn(p3)(sj, {'diameter': jnp.array(d)}))
     npt.assert_allclose(E_jax, p3(scheme, diameter=d), atol=1e-9)

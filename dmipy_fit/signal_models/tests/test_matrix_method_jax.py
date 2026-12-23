@@ -34,8 +34,8 @@ def test_jax_matches_numpy_all_shapes():
     for E_np, E_jx in (
             (C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=False),
              C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=1.7e-9, diameter=8e-6)(cyl_s, use_jax=True)),
-            (S5SphereMatrixMethod(diameter=10e-6)(sph_s, use_jax=False),
-             S5SphereMatrixMethod(diameter=10e-6)(sph_s, use_jax=True)),
-            (P5PlaneMatrixMethod(diameter=10e-6)(sph_s, use_jax=False),
-             P5PlaneMatrixMethod(diameter=10e-6)(sph_s, use_jax=True))):
+            (S5SphereMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(sph_s, use_jax=False),
+             S5SphereMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(sph_s, use_jax=True)),
+            (P5PlaneMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(sph_s, use_jax=False),
+             P5PlaneMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(sph_s, use_jax=True))):
         npt.assert_allclose(E_jx, E_np, atol=_PARITY_ATOL)

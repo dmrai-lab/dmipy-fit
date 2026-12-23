@@ -3,7 +3,7 @@ import numpy as np
 from dmipy_analytic.constants import GAMMA
 from dmipy_analytic.restricted import plane
 from ..core.modeling_framework import ModelProperties
-from ..core.constants import CONSTANTS
+from ._kernel_lm import require_stated_diffusivity
 from ._matrix_adapter import (
     matrix_signal, matrix_signal_batch, project_fixed_direction, pgse_waveform)
 
@@ -92,10 +92,8 @@ class P3PlaneCallaghanApproximation(ModelProperties):
     ----------
     diameter : float
         Distance between the two plates in meters.
-    diffusion_constant : float,
-        The diffusion constant of the water particles between the two planes.
-        The default value is the approximate diffusivity of water inside axons
-        as 1.7e-9 m^2/s.
+    diffusion_constant : float
+        Required diffusivity of the water particles between the two planes in m^2/s.
     number_of_roots : integer,
         The number of roots for the Callaghan approximation.
     """
@@ -106,10 +104,7 @@ class P3PlaneCallaghanApproximation(ModelProperties):
              'journal': 'Journal of Magnetic Resonance, Series A',
              'year': 1995, 'doi': '10.1006/jmra.1995.1055'}
         ],
-        'default_parameters': {
-            'diffusion_constant': {'value': 1.7e-9, 'unit': 'm^2/s',
-                                   'source_key': 'beaulieu2002'},
-        },
+        'default_parameters': {},
     }
     _validity_constraints = [
         {'id': 'SGP', 'name': 'Short Gradient Pulse approximation',
@@ -138,12 +133,13 @@ class P3PlaneCallaghanApproximation(ModelProperties):
     def __init__(
         self,
         diameter=None,
-        diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+        diffusion_constant=None,
         number_of_roots=40,
     ):
 
         self.diameter = diameter
-        self.Dintra = diffusion_constant
+        self.Dintra = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.number_of_roots = number_of_roots
 
     def __call__(self, acquisition_scheme, **kwargs):
@@ -182,6 +178,8 @@ class P5PlaneMatrixMethod(ModelProperties):
     ----------
     diameter : float
         slab thickness in meters.
+    diffusion_constant : float
+        Required diffusivity of the water particles between the two planes in m^2/s.
     n_modes : int, optional
         Laplacian eigenmodes kept (accuracy knob; default 24). Increase for very high q or short
         gradient pulses (the plane needs more modes than the cylinder/sphere at matched q). Mapped onto
@@ -222,10 +220,11 @@ class P5PlaneMatrixMethod(ModelProperties):
     _model_type = 'NMRModel'
 
     def __init__(self, diameter=None,
-                 diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+                 diffusion_constant=None,
                  n_modes=24):
         self.diameter = diameter
-        self.diffusion_constant = diffusion_constant
+        self.diffusion_constant = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.n_modes = int(n_modes)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
@@ -275,7 +274,7 @@ class P4PlaneGaussianPhaseApproximation(ModelProperties):
     diameter : float
         slab thickness (plate separation) in meters.
     diffusion_constant : float
-        intrinsic diffusivity in m^2/s (default: water in axons).
+        Required intrinsic diffusivity of the water between the two planes in m^2/s.
     number_of_modes : int, optional
         number of odd eigenmodes summed (converges as 1/k^4; default 100).
     """
@@ -304,10 +303,11 @@ class P4PlaneGaussianPhaseApproximation(ModelProperties):
     _model_type = 'NMRModel'
 
     def __init__(self, diameter=None,
-                 diffusion_constant=CONSTANTS['water_in_axons_diffusion_constant'],
+                 diffusion_constant=None,
                  number_of_modes=100):
         self.diameter = diameter
-        self.diffusion_constant = diffusion_constant
+        self.diffusion_constant = require_stated_diffusivity(
+            diffusion_constant, 'diffusion_constant', type(self).__name__)
         self.gyromagnetic_ratio = GAMMA
         self.number_of_modes = int(number_of_modes)
 

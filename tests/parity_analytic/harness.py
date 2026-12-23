@@ -272,16 +272,16 @@ NUMPY_MODELS = [
     ("C5", SM + "cylinder_models.C5CylinderMatrixMethod", dict(diffusion_perpendicular=1.7e-9), "cylinder", ["pgse", "legacy", "ogse"]),
     ("S1Dot", SM + "sphere_models.S1Dot", {}, None, ["pgse", "legacy"]),
     ("S2", SM + "sphere_models.S2SphereStejskalTannerApproximation", {}, "sphere", ["pgse", "legacy"]),
-    ("S3", SM + "sphere_models.S3SphereCallaghanApproximation", {}, "sphere", ["pgse", "legacy", "pgse2"]),
-    ("S4", SM + "sphere_models.S4SphereGaussianPhaseApproximation", {}, "sphere",
+    ("S3", SM + "sphere_models.S3SphereCallaghanApproximation", dict(diffusion_constant=1.7e-9), "sphere", ["pgse", "legacy", "pgse2"]),
+    ("S4", SM + "sphere_models.S4SphereGaussianPhaseApproximation", dict(diffusion_constant=1.7e-9), "sphere",
      ["pgse", "pgse2", "legacy", "legacy2", "ogse", "ogse_trap", "mixed", "ste", "pte"]),
     ("S4x", SM + "sphere_models.S4SphereGaussianPhaseApproximation", dict(diffusion_constant=1.58e-9), "sphere",
      ["pgse2"]),
-    ("S5", SM + "sphere_models.S5SphereMatrixMethod", {}, "sphere", ["pgse", "legacy", "ogse"]),
+    ("S5", SM + "sphere_models.S5SphereMatrixMethod", dict(diffusion_constant=1.7e-9), "sphere", ["pgse", "legacy", "ogse"]),
     ("P2", SM + "plane_models.P2PlaneStejskalTannerApproximation", {}, "plane", ["pgse", "legacy"]),
-    ("P3", SM + "plane_models.P3PlaneCallaghanApproximation", {}, "plane", ["pgse", "legacy", "pgse2"]),
-    ("P4", SM + "plane_models.P4PlaneGaussianPhaseApproximation", {}, "plane", ["pgse", "legacy", "pgse2"]),
-    ("P5", SM + "plane_models.P5PlaneMatrixMethod", {}, "plane", ["pgse", "legacy", "ogse"]),
+    ("P3", SM + "plane_models.P3PlaneCallaghanApproximation", dict(diffusion_constant=1.7e-9), "plane", ["pgse", "legacy", "pgse2"]),
+    ("P4", SM + "plane_models.P4PlaneGaussianPhaseApproximation", dict(diffusion_constant=1.7e-9), "plane", ["pgse", "legacy", "pgse2"]),
+    ("P5", SM + "plane_models.P5PlaneMatrixMethod", dict(diffusion_constant=1.7e-9), "plane", ["pgse", "legacy", "ogse"]),
 ]
 # the models of NUMPY_MODELS that need float64 on JAX (the Bessel / Van Gelderen sums overflow float32)
 FLOAT64_ONLY = {"C2", "C3", "C3x", "C4", "C4x"}
@@ -511,6 +511,7 @@ def _composites():
         "sandix", "exchange_impulsed", "temporal_zeppelin_model")}
     for name in ("charmed", "axcaliber", "active_ax"):
         ref[name] = partial(ref[name], diffusion_perpendicular=1.7e-9)
+    ref["verdict"] = partial(ref["verdict"], diffusion_constant=1.7e-9)
     c3 = partial(cm.C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9)
     c4 = partial(cm.C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9)
     comp = []
@@ -546,7 +547,7 @@ def _composites():
         ("karger.ball_ball_T2", karger(gm.G1Ball, gm.G1Ball, [T2], [T2]), ["pgse2"]),
         ("karger.stick_zeppelin_T2_T1", karger(cm.C1Stick, gm.G2Zeppelin, [T2, T1], [T2, T1]), ["pgste"]),
         ("karger.stick_zeppelin_T2", karger(cm.C1Stick, gm.G2Zeppelin, [T2], [T2]), ["pgse2"]),
-        ("karger.sphere_ball", karger(sm.S4SphereGaussianPhaseApproximation, gm.G1Ball), ["pgse2"]),
+        ("karger.sphere_ball", karger(partial(sm.S4SphereGaussianPhaseApproximation, diffusion_constant=1.7e-9), gm.G1Ball), ["pgse2"]),
         ("karger.ball_ball", karger(gm.G1Ball, gm.G1Ball), ["pgse_rf"]),
         ("karger.stick_zeppelin_T2_rf", karger(cm.C1Stick, gm.G2Zeppelin, [T2], [T2]), ["pgse_rf"]),
         ("karger.ball_ball_T2_T1_rf", karger(gm.G1Ball, gm.G1Ball, [T2, T1], [T2, T1]), ["pgste_rf"]),
@@ -556,9 +557,9 @@ def _composites():
         ("single.c3", wrapped(c3), ["pgse2", "legacy2"]),
         ("single.c4", wrapped(c4), ["pgse2", "legacy2", "ogse"]),
         ("single.s2", wrapped(sm.S2SphereStejskalTannerApproximation), ["pgse", "legacy"]),
-        ("single.s4", wrapped(sm.S4SphereGaussianPhaseApproximation), ["pgse2", "legacy2", "ogse", "ste"]),
+        ("single.s4", wrapped(partial(sm.S4SphereGaussianPhaseApproximation, diffusion_constant=1.7e-9)), ["pgse2", "legacy2", "ogse", "ste"]),
         ("single.p2", wrapped(pm.P2PlaneStejskalTannerApproximation), ["pgse", "legacy"]),
-        ("single.p3", wrapped(pm.P3PlaneCallaghanApproximation), ["pgse2", "legacy2"]),
+        ("single.p3", wrapped(partial(pm.P3PlaneCallaghanApproximation, diffusion_constant=1.7e-9)), ["pgse2", "legacy2"]),
         ("dist.watson_stick_zeppelin", lambda: MultiCompartmentModel([dm.SD1WatsonDistributed(
             [cm.C1Stick(), gm.G2Zeppelin()])]), ["pgse", "legacy", "ste", "pte"]),
         ("dist.bingham_stick_zeppelin", lambda: MultiCompartmentModel([dm.SD2BinghamDistributed(
@@ -576,7 +577,7 @@ def _composites():
          ["pgse2", "legacy2"]),
         ("dist.gamma_c4", wrapped(lambda: dm.DD1GammaDistributed([c4()])),
          ["pgse2", "legacy2"]),
-        ("dist.gamma_s4", wrapped(lambda: dm.DD1GammaDistributed([sm.S4SphereGaussianPhaseApproximation()])),
+        ("dist.gamma_s4", wrapped(lambda: dm.DD1GammaDistributed([sm.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)])),
          ["pgse2"]),
         ("dist.poisson_c3", wrapped(lambda: dm.DD2PoissonDistributed([c3()])),
          ["pgse2"]),

@@ -45,8 +45,8 @@ from dmipy_fit.signal_models.attenuation import (
 
 BARE_MODELS = [
     S2SphereStejskalTannerApproximation,
-    S3SphereCallaghanApproximation,
-    S4SphereGaussianPhaseApproximation,
+    partial(S3SphereCallaghanApproximation, diffusion_constant=1.7e-9),
+    partial(S4SphereGaussianPhaseApproximation, diffusion_constant=1.7e-9),
     C2CylinderStejskalTannerApproximation,
     partial(C3CylinderCallaghanApproximation, diffusion_perpendicular=1.7e-9),
     partial(C4CylinderGaussianPhaseApproximation, diffusion_perpendicular=1.7e-9),
@@ -74,7 +74,7 @@ def test_surface_relaxivity_available_via_occupancy_gated_model():
     """The supported route: relaxivity is a factor on OccupancyGatedModel, and
     it actually attenuates the signal when TE is present."""
     acq = _scheme(TE=0.05)
-    gated = OccupancyGatedModel(S4SphereGaussianPhaseApproximation(),
+    gated = OccupancyGatedModel(S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9),
                                 [SurfaceRelaxivity()])
     assert 'surface_relaxivity' in gated.parameter_names
     sig0 = np.asarray(gated(acq, diameter=8e-6, surface_relaxivity=0.0))
@@ -87,7 +87,7 @@ def test_s4_spherical_mean_simulate_signal():
     """Bug 2: spherical-mean simulation with the bare S4 sphere must not raise."""
     acq = _scheme(TE=0.05)
     sm = MultiCompartmentSphericalMeanModel(
-        models=[S4SphereGaussianPhaseApproximation()])
+        models=[S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)])
     out = sm.simulate_signal(acq, {
         'S4SphereGaussianPhaseApproximation_1_diameter': 6e-6,
     })

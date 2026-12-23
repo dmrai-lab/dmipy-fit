@@ -27,7 +27,7 @@ def test_jax_s4_matches_numpy_on_btensor(scheme_name):
         scheme = AcquisitionScheme.from_btensor_ste(_b, gradient_duration=0.02 + 0.02)
     else:
         scheme = AcquisitionScheme.from_btensor_pte(_b, [0, 0, 1.], gradient_duration=0.02 + 0.02)
-    s4 = sphere_models.S4SphereGaussianPhaseApproximation()
+    s4 = sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)
     E_np = np.asarray(s4(scheme, diameter=8e-6))
     fn = _make_s4sphere_ogse_jax_fn(s4, scheme)
     E_jax = np.asarray(fn(scheme_to_jax(scheme), {'diameter': 8e-6}))

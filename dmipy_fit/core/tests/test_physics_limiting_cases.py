@@ -366,7 +366,7 @@ class TestS3SphereCallaghan:
         bvals = np.array([0., 1e9, 2e9])
         bvecs = np.array([[1., 0., 0.], [1., 0., 0.], [1., 0., 0.]])
         scheme = acquisition_scheme_from_bvalues(bvals, bvecs, 0.1e-3, 40e-3)
-        s3 = S3SphereCallaghanApproximation(diameter=10e-6)
+        s3 = S3SphereCallaghanApproximation(diffusion_constant=1.7e-9, diameter=10e-6)
         E = s3(scheme, diameter=10e-6)
         assert np.all(np.isfinite(E))
         assert np.all(E > 0) and np.all(E <= 1.0 + 1e-9)

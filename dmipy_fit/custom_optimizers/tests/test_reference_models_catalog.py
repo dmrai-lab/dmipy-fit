@@ -10,6 +10,7 @@ import pytest
 from dmipy_fit.custom_optimizers import reference_models as rm
 
 CYLINDER_FACTORIES = ("charmed", "axcaliber", "active_ax")
+SOMA_FACTORIES = ("verdict", "mte_impulsed")
 
 FACTORIES = sorted(
     n for n in dir(rm)
@@ -24,7 +25,11 @@ def test_catalog_nonempty():
 
 @pytest.mark.parametrize("name", FACTORIES)
 def test_reference_model_constructs(name):
-    kwargs = {"diffusion_perpendicular": 1.7e-9} if name in CYLINDER_FACTORIES else {}
+    kwargs = {}
+    if name in CYLINDER_FACTORIES:
+        kwargs["diffusion_perpendicular"] = 1.7e-9
+    if name in SOMA_FACTORIES:
+        kwargs["diffusion_constant"] = 1.7e-9
     model = getattr(rm, name)(**kwargs)
     # a configured MultiCompartment(-spherical-mean) model exposes parameter_names
     assert hasattr(model, 'parameter_names')

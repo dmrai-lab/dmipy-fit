@@ -29,7 +29,7 @@ C4  mcsmt()                           5  Spherical mean  Kaden et al. 2016, Neur
 E1  charmed                          7  Cylinder        Assaf & Basser 2005, NeuroImage 27
 E2  axcaliber                        4  Cylinder diam   Assaf et al. 2008, MRM 59
 E3  active_ax                        5  Cylinder diam   Alexander et al. 2010, NeuroImage 52
-F1  verdict()                         3  Soma/sphere     Panagiotaki et al. 2014, Cancer Res 74
+F1  verdict                          3  Soma/sphere     Panagiotaki et al. 2014, Cancer Res 74
 F2  sandi()                           4  Soma/neurite    Palombo et al. 2020, NeuroImage 215
 F3  impulsed()                        3  Soma/tumour     Xu et al. 2019, Magn Reson Med
 G1  nexi()                            1  Exchange/SM     Jelescu et al. 2022, NeuroImage 256
@@ -42,7 +42,7 @@ I1  mte_ball_stick()                  3  Relaxometry     Gong et al. 2020, Neuro
 I2  mte_noddi()                       9  Relaxometry     Gong et al. 2020, NeuroImage 217
 I3  mte_sandi()                       5  Relaxometry     ISMRM 2023 abstract #0766
 I4  wmti()                            5  Kurtosis-WM     Fieremans et al. 2011, NeuroImage 58
-I6  mte_impulsed()                    3  Relaxometry     Jiang et al. 2025, MRM
+I6  mte_impulsed                     3  Relaxometry     Jiang et al. 2025, MRM
 
 Total: 29 models, 8 categories
 
@@ -456,7 +456,7 @@ def active_ax(*, diffusion_perpendicular):
 # F. Soma / sphere models (gray matter and cancer)
 # ===========================================================================
 
-def verdict():
+def verdict(*, diffusion_constant):
     """VERDICT: Sphere (cell body) + Stick (membrane/vascular) + Ball (EES).
 
     Designed for tumour microstructure; sphere diameter and intra-cellular
@@ -466,11 +466,15 @@ def verdict():
     averaged (tumour tissue is isotropic) are unverified. Here the stick has
     an orientation and a free diffusivity.
 
+    diffusion_constant is the required intra-cellular (soma sphere) diffusivity
+    in m^2/s; the paper's value is unverified, so the caller states it.
+
     Panagiotaki et al. 2014, Cancer Research 74
     doi:10.1158/0008-5472.can-13-2511
     """
     return MultiCompartmentModel([
-        S4SphereGaussianPhaseApproximation(), C1Stick(), G1Ball()])
+        S4SphereGaussianPhaseApproximation(diffusion_constant=diffusion_constant),
+        C1Stick(), G1Ball()])
 
 
 def sandi():
@@ -745,17 +749,23 @@ def wmti():
     return mcm
 
 
-def mte_impulsed():
+def mte_impulsed(*, diffusion_constant):
     """MTE-IMPULSED: IMPULSED with per-compartment T2 relaxation.
 
     Joint estimation of cell diameter, intra/extra-cellular T2, and volume
-    fractions from multi-TE OGSE/PGSE data.  D_in left free (unlike single-TE
-    IMPULSED) to allow joint diffusion-relaxation estimation.  Validated in
-    five tumour models (brain, breast, prostate, melanoma, colon).
+    fractions from multi-TE OGSE/PGSE data.  Validated in five tumour models
+    (brain, breast, prostate, melanoma, colon).
+
+    diffusion_constant is the required intra-cellular (soma sphere) diffusivity
+    in m^2/s. Unlike single-TE IMPULSED it is not fixed at the paper's value
+    here: the caller states it, and making it a fitted parameter instead is an
+    open modelling decision (the sphere compartment carries no free diffusivity).
 
     Jiang, Xu, Li, Gore & Does 2025, Magnetic Resonance in Medicine
     doi:10.1002/mrm.30254
     """
-    soma  = OccupancyGatedModel(S4SphereGaussianPhaseApproximation(), [TransverseRelaxation()])
+    soma  = OccupancyGatedModel(
+        S4SphereGaussianPhaseApproximation(diffusion_constant=diffusion_constant),
+        [TransverseRelaxation()])
     extra = OccupancyGatedModel(G1Ball(), [TransverseRelaxation()])
     return MultiCompartmentModel([soma, extra])   # per-compartment T2 via the T2 factors

@@ -26,7 +26,7 @@ def _scheme():
 def test_gamma_distributed_sphere_spherical_mean_runs():
     acq = _scheme()
     gd = DD1GammaDistributed(
-        models=[sphere_models.S4SphereGaussianPhaseApproximation()])
+        models=[sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)])
     assert not hasattr(gd, 'mu_param')          # isotropic -> no orientation
     sm = MultiCompartmentSphericalMeanModel(models=[gd])
     params = {p: (2.0 if p.endswith('alpha') else 2e-6)

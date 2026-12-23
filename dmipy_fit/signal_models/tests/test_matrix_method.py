@@ -88,8 +88,8 @@ def test_sphere_matrix_matches_gpa_low_b():
     "S5 reproduces Murday-Cotts GPA at low b."
     b = np.array([0.0, 5e8, 1e9])
     scheme = _scheme(b, [1., 0, 0])
-    s5 = S5SphereMatrixMethod(diameter=8e-6)
-    s4 = S4SphereGaussianPhaseApproximation(diameter=8e-6)
+    s5 = S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=8e-6)
+    s4 = S4SphereGaussianPhaseApproximation(diffusion_constant=D_RESTRICTED, diameter=8e-6)
     npt.assert_allclose(s5(scheme), s4(scheme), atol=2e-4)
 
 
@@ -115,8 +115,8 @@ def test_matrix_departs_from_gpa_at_high_b():
 def test_b0_is_unity_and_physical_range():
     b = np.array([0.0, 5e8, 2e9, 5e9])
     for E in (C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=LAMBDA_PAR, diameter=6e-6)(_scheme(b, [0, 0, 1.])),
-              S5SphereMatrixMethod(diameter=6e-6)(_scheme(b, [1., 0, 0])),
-              P5PlaneMatrixMethod(diameter=6e-6)(_scheme(b, [1., 0, 0]))):
+              S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=6e-6)(_scheme(b, [1., 0, 0])),
+              P5PlaneMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=6e-6)(_scheme(b, [1., 0, 0]))):
         npt.assert_allclose(E[0], 1.0)
         assert np.all(E > 0) and np.all(E <= 1.0 + 1e-9)
 
@@ -126,8 +126,8 @@ def test_restriction_monotonicity():
     b = np.array([0.0, 2e9])
     for model, scheme in (
             (lambda d: C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=LAMBDA_PAR, diameter=d), _scheme(b, [0, 0, 1.])),
-            (lambda d: S5SphereMatrixMethod(diameter=d), _scheme(b, [1., 0, 0])),
-            (lambda d: P5PlaneMatrixMethod(diameter=d), _scheme(b, [1., 0, 0]))):
+            (lambda d: S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=d), _scheme(b, [1., 0, 0])),
+            (lambda d: P5PlaneMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=d), _scheme(b, [1., 0, 0]))):
         E_small = model(4e-6)(scheme)[1]
         E_large = model(12e-6)(scheme)[1]
         assert E_small > E_large
@@ -137,8 +137,8 @@ def test_mode_convergence():
     "Signal is stable once enough eigenmodes are kept (default is converged)."
     b = np.array([0.0, 5e9])
     scheme = _scheme(b, [1., 0, 0])
-    E_lo = S5SphereMatrixMethod(diameter=10e-6, n_modes=10)(scheme)[1]
-    E_hi = S5SphereMatrixMethod(diameter=10e-6, n_modes=22)(scheme)[1]
+    E_lo = S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=10e-6, n_modes=10)(scheme)[1]
+    E_hi = S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=10e-6, n_modes=22)(scheme)[1]
     npt.assert_allclose(E_lo, E_hi, atol=1e-4)
 
 
@@ -158,8 +158,8 @@ def test_matrix_method_matches_sim_for_pgse_slew_and_ogse():
             b, direction, oscillation_frequency=200.0, gradient_duration=DELTA, Delta=DELTABIG),
     }
     c5 = C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9, mu=MU, lambda_par=LAMBDA_PAR, diameter=diameter, n_modes=n_modes)
-    s5 = S5SphereMatrixMethod(diameter=diameter, n_modes=n_modes)
-    p5 = P5PlaneMatrixMethod(diameter=diameter, n_modes=n_modes)
+    s5 = S5SphereMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=diameter, n_modes=n_modes)
+    p5 = P5PlaneMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=diameter, n_modes=n_modes)
     for name, scheme in schemes.items():
         G, dt = np.asarray(scheme._G, np.float64), float(scheme._dt)
         g_axis = G[1, :, 2]            # the sole (z) direction's signed schedule, non-b0 measurement
@@ -181,10 +181,10 @@ def test_plane_approaches_free():
     "As the slab thickens the signal descends monotonically toward free diffusion, always from above."
     b = np.array([0.0, 1e9])
     scheme = _scheme(b, [1., 0, 0])
-    free = np.exp(-b[1] * P5PlaneMatrixMethod(diameter=6e-6).diffusion_constant)
+    free = np.exp(-b[1] * P5PlaneMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=6e-6).diffusion_constant)
     # the plane's n_modes is one count of cosine modes (dmipy_analytic.restricted.matrix_method); a wider slab needs more
     # of them to reach the free limit on the same grid
-    E = [P5PlaneMatrixMethod(diameter=L, n_modes=nm)(scheme)[1]
+    E = [P5PlaneMatrixMethod(diffusion_constant=D_RESTRICTED, diameter=L, n_modes=nm)(scheme)[1]
          for L, nm in ((40e-6, 64), (100e-6, 96), (300e-6, 160))]
     assert E[0] > E[1] > E[2] >= free - 1e-6      # monotone descent toward free, never below it
     assert E[2] - free < 0.03                     # the 300 um slab is within 0.03 of free

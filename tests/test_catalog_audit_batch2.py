@@ -301,7 +301,7 @@ def test_f1_is_sphere_plus_stick_plus_ball():
     Prediction: agreement to atol 1e-4 with a PGSE scheme.
     """
     scheme = _scheme(b=(0.5e9, 1.5e9, 3e9), per_shell=8)
-    model = rm.verdict()
+    model = rm.verdict(diffusion_constant=1.7e-9)
     d_s = model.models[0].diffusion_constant
     diam, dv, de, mu = 12e-6, 6e-9, 1.8e-9, [0.8, 1.1]
     fs, fv, fe = 0.3, 0.2, 0.5
