@@ -185,7 +185,7 @@ def test_axcaliber_type_cylinder_and_ball():
     strengths = np.tile(np.linspace(0.0, 0.28, 16), 8)
     separations = np.repeat(np.linspace(0.012, 0.075, 8), 16)
     scheme = acquisition_scheme_from_gradient_strengths(
-        strengths, np.tile([1., 0., 0.], (128, 1)), 0.006, separations)
+        strengths, np.tile([1., 0., 0.], (128, 1)), 0.006, separations, b0_threshold=0.)
     cylinder = C5CylinderMatrixMethod(n_modes=6)
     ball = G1Ball()
     diffusivity = CONSTANTS['water_in_axons_diffusion_constant']
