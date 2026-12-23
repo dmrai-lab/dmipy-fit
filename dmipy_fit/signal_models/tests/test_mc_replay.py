@@ -205,3 +205,41 @@ def test_the_opt_in_reads_an_uncertified_pack(dataset):
     assert MonteCarloReplay(path, allow_uncertified=True).pack.diffusivity == pytest.approx(D0)
     s = sphere_models.S6MonteCarloReplaySphere(dataset_dir=dataset, allow_uncertified=True)(_scheme(), diameter=7e-6)
     assert np.all(np.isfinite(s)) and np.all(s <= 1 + 1e-9)
+
+
+def test_hub_family_pins_lazy_pack_reads_to_the_manifest_commit(monkeypatch):
+    from dmipy_replay.replay import hub
+
+    monkeypatch.delenv("SUBSTRATE_COMMONS_DATA", raising=False)
+    monkeypatch.setattr("huggingface_hub.hf_hub_download",
+                        lambda **kw: pytest.fail("the family must use a pinned reader address"))
+    repo = "example/replay"
+    pack_path = "sphere.rpk"
+    commits = {"release-a": "a" * 40, "release-b": "b" * 40}
+    manifest_calls = []
+    pack_calls = []
+
+    def revision_of(repo_id, revision):
+        assert repo_id == repo
+        return commits[revision]
+
+    def manifest(repo_id, *, revision):
+        assert repo_id == repo
+        manifest_calls.append(revision)
+        diameter = 6.0 if revision == commits["release-a"] else 7.0
+        return {"substrates": [{"shape": "sphere", "d_um": diameter, "path": pack_path,
+                                "K": 32, "T_max": 0.1, "block": {"h": 1e-4}}]}
+
+    def read_pack(uri, *, allow_uncertified):
+        pack_calls.append((uri, allow_uncertified))
+        return object()
+
+    monkeypatch.setattr(hub, "revision_of", revision_of)
+    monkeypatch.setattr(hub, "manifest", manifest)
+    monkeypatch.setattr(mc_replay, "read_rpk", read_pack)
+    for i, rev in enumerate(commits):
+        family = mc_replay.load_replay_family("sphere", D0, repo_id=repo, revision=rev)
+        assert len(pack_calls) == i
+        assert family.packs[0] is family.packs[0]
+    assert manifest_calls == list(commits.values())
+    assert pack_calls == [(f"hf://{repo}@{sha}/{pack_path}", False) for sha in commits.values()]

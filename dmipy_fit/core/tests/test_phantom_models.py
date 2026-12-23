@@ -403,3 +403,19 @@ def test_pack_based_cylinder_and_wrappers_direct_replay_to_the_pack():
         form = ModelSubstrate(model, m0=1., **params)
         with pytest.raises(ValueError, match="pack itself in the phantom"):
             form.angular_band(_seq())
+
+
+def test_analytic_substrate_relaxation_ends_at_the_named_echo():
+    from dmipy_replay.acquisition.scanner_sequence import Encoding, ScannerSequence
+
+    dt = 1e-3
+    echo = 5
+    encoding = Encoding(
+        bvalues=np.array([0.0]),
+        gradient_directions=np.array([[1.0, 0, 0]]),
+        TE=np.array([7 * dt]),
+    )
+    sequence = ScannerSequence(np.zeros((1, 8, 3)), dt, encoding=encoding, readout=(echo,))
+    T2 = 31e-3
+    ball = ModelSubstrate(G1Ball(), m0=1.0, lambda_iso=2e-9, T2_s=T2)
+    npt.assert_allclose(ball.response(sequence), np.exp(-echo * dt / T2), rtol=1e-14)

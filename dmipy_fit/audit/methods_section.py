@@ -1,7 +1,7 @@
 """Methods-section and BibTeX generation from citation graph results."""
 
 from dmipy_sim.substrate import biophysical_constants as _bp_mod
-from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS
+from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS, get_constant
 
 # Reverse lookup: source_key -> citation dict (for author/year formatting).
 # Built from (1) main citations in BIOPHYSICAL_CONSTANTS, and (2) module-level
@@ -108,7 +108,8 @@ def generate_methods_section(graph_result, acquisition_scheme=None):
             field_str = ''
             if src_cit.get('year'):
                 # Try to find field_T from the biophysical constant
-                for bc_entry in BIOPHYSICAL_CONSTANTS.values():
+                for name in BIOPHYSICAL_CONSTANTS:
+                    bc_entry = get_constant(name)
                     if bc_entry.get('default', {}).get('source_key') == src_key:
                         field_t = bc_entry['default'].get('field_T')
                         if field_t is not None:

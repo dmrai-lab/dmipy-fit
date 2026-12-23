@@ -58,7 +58,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     mu : array, shape (2)            angles [theta, phi] of the pack's axis on the sphere.
     allow_uncertified : bool         when ``pack`` is a path: pass True only for a pack you built yourself (e.g. with
                                      dmipy-sim) that states no certificate; a reader from dmipy-replay 0.3 on refuses
-                                     such a pack by default (``dmipy_fit.data.mc_replay.read_rpk``). Default False.
+                                     such a pack by default (``dmipy_replay.read_rpk``). Default False.
     estimator : {"auto", "naive"}    Use the reader's estimator or the fast compiled mean.
     """
     _citations = {
@@ -84,8 +84,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
     _model_type = 'CompartmentModel'
 
     def __init__(self, pack, *, mu=None, allow_uncertified=False, estimator="auto"):
-        from dmipy_replay.replay.replay import ReplayPack
-        from ..data.mc_replay import read_rpk
+        from dmipy_replay.replay.replay import ReplayPack, read_rpk
         if isinstance(pack, (str, os.PathLike)):
             pack = read_rpk(os.fspath(pack), allow_uncertified=allow_uncertified)
         if not isinstance(pack, ReplayPack):
@@ -129,8 +128,8 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
             if isinstance(sequence, Protocol):
                 return sequence, orientation, "a custom coherence gate on the shared grid uses the compiled walker mean"
             reader_gate = sequence.chi_perp
-            if reader_gate is None:
-                reader_gate = np.ones(sequence.n_t)
+            n_samples = sequence.echo_idx + 1
+            reader_gate = np.ones(n_samples) if reader_gate is None else reader_gate[:n_samples]
             if not np.array_equal(np.asarray(gate).reshape(-1), reader_gate):
                 return sequence, orientation, "a custom coherence gate overrides the reader's gate; the compiled walker mean"
 
@@ -183,6 +182,9 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
             rho_over_D = rho / float(D)
         if gate is None:
             gate = np.ones(G_stored.shape[1])
+        elif np.size(gate) != G_stored.shape[1]:
+            raise ValueError(f"coherence_gate must give {G_stored.shape[1]} samples through the readout "
+                             f"on the scheme's shared grid, got {np.size(gate)}")
         return pk.signal(pk.compile(G_stored, dt), rho_over_D=rho_over_D, gate=gate, dt_gate=dt, complex_signal=False)
 
     def __call__(self, acquisition_scheme, **kwargs):

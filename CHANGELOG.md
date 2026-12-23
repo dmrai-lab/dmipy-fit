@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Waveform fitting uses the named echo for diffusion encoding and relaxation.
+  Single-value schemes refuse sequences with several readouts. Build one
+  sequence per echo to fit an echo train.
+- Replay families resolve their manifest and lazy pack reads at the same Hub
+  commit. Simulator constants in the citation audit use the public resolver.
+
 - **`ModelSubstrate` declares an angular band for dispersed phantom replay.** Sticks,
   zeppelins (including the temporal zeppelin when PGSE timing is available), and
   Gaussian-phase cylinders use a uniform bound from their quadratic exponent,

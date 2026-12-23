@@ -109,13 +109,14 @@ def _collect_fixed_parameters(model):
         'source_citation': citation dict (if value matches a biophysical constant),
     }
     """
-    from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS
+    from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS, get_constant
 
     # Build reverse lookup: value -> constant entry
     value_lookup = {}
-    for const_name, entry in BIOPHYSICAL_CONSTANTS.items():
-        default = entry.get('default', {})
-        val = default.get('value')
+    for const_name in BIOPHYSICAL_CONSTANTS:
+        entry = get_constant(const_name)
+        default = entry['default']
+        val = default['value']
         if val is not None:
             value_lookup[(float(val), default.get('unit', ''))] = {
                 'constant_name': const_name,

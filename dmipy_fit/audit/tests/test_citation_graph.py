@@ -36,7 +36,7 @@ from dmipy_fit.jax.csd_jax import CsdOsqpOptimizer
 
 from dmipy_fit.audit.citations import walk_citation_graph
 from dmipy_fit.audit.methods_section import generate_methods_section, generate_bibtex
-from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS
+from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS, get_constant
 
 
 # ---- All model classes that MUST have _citations ----
@@ -305,7 +305,8 @@ def test_constraints_present():
 # ---- Test 11: biophysical constants all cited ----
 
 def test_biophysical_constants_all_cited():
-    for name, entry in BIOPHYSICAL_CONSTANTS.items():
+    for name in BIOPHYSICAL_CONSTANTS:
+        entry = get_constant(name)
         # Must have citation
         assert 'citation' in entry, (
             "Biophysical constant '{}' missing 'citation'".format(name))

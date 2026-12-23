@@ -408,6 +408,8 @@ def _model_class(name):
 
 
 def _echo_time(seq):
+    if seq.echo_idx < seq.n_t - 1:
+        return seq.echo_idx * seq.dt
     enc = getattr(seq, "encoding", None)
     TE = getattr(enc, "TE", None) if enc is not None else None
     if TE is None:

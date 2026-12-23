@@ -548,6 +548,28 @@ def _enc(seq, field):
     return None if seq.encoding is None else getattr(seq.encoding, field, None)
 
 
+def _readout_gradient(seq):
+    """Effective gradient (T/m) through the named echo, with no dwell at an early readout sample."""
+    gradient = seq.G_eff
+    if seq.echo_idx == seq.n_t - 1:
+        return gradient
+    gradient = gradient[:, :seq.echo_idx + 1].copy()
+    gradient[:, -1] = 0
+    return gradient
+
+
+def _readout_encoding(seq, field):
+    """Encoding at the named echo. Preserve declared values for grids that end at the echo."""
+    if seq.echo_idx == seq.n_t - 1:
+        return _enc(seq, field)
+    if field == "bvalues":
+        from dmipy_replay.acquisition.waveforms import b_from_gradient
+        return b_from_gradient(_readout_gradient(seq), seq.dt)
+    if field == "tau_perp_SE" and seq.chi_perp is not None:
+        return np.sum(seq.chi_perp[:seq.echo_idx], dtype=np.float64) * seq.dt
+    return seq.echo_idx * seq.dt
+
+
 def _by_te(TE, n_m, build):
     """One sequence per distinct echo time, each holding the rows of that TE in acquisition order:
     ``build(rows, te)`` returns the ScannerSequence of ``rows`` (``te`` ``None`` = the smallest that fits). A
@@ -605,9 +627,9 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
     (one per echo time; a scheme with several TEs is several sequences, interleaved as the acquisition was).
     Every per-measurement quantity a signal model reads (``bvalues``, ``gradient_directions``, ``delta``,
     ``Delta``, ``TE``, ``TM``, ``tau_perp``, the OGSE fields, ...) is that object's declared ``Encoding``, in
-    acquisition order; the shell / SH / rotational-harmonics layer is this class's own. Nothing about the
-    gradient is re-derived here: ``btensor()``, ``refocusing_residual``, the effective gradient ``_G`` the
-    waveform-integrating models read, all come from the object.
+    acquisition order; the shell / SH / rotational-harmonics layer is this class's own. Each sequence
+    names one readout. For an echo before the grid ends, the waveform, b-value, b-tensor and relaxation
+    times describe the acquisition through that echo.
 
     Build one from a dmipy-replay sequence (``AcquisitionScheme(seq)``) or through the constructors, which are
     dmipy-replay's builders with the shell parameters added:
@@ -625,6 +647,10 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         by the b0 and keeps the default."""
         P = _as_protocol(sequence)
         for seq in P:
+            if len(seq.readout) != 1:
+                raise ValueError(f"multi_echo_read: an AcquisitionScheme fits one value per measurement, "
+                                 f"but the sequence states readouts at samples {list(seq.readout)}. "
+                                 "Use one sequence per echo.")
             if seq.encoding is None:
                 raise TypeError("an AcquisitionScheme reads each sequence's Encoding (b, directions, delta, ...); "
                                 "build the sequence with a dmipy-sim builder or sequences.from_waveform")
@@ -635,13 +661,13 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         self.row_family = np.empty(n_m, dtype=object)
         for seq, rows in zip(P, P.rows):
             self.row_family[rows] = seq.family
-        bvalues = _gather(P, lambda s: _enc(s, "bvalues"))
+        bvalues = _gather(P, lambda s: _readout_encoding(s, "bvalues"))
         dirs = _gather(P, lambda s: _enc(s, "gradient_directions"))
         qvalues = _gather(P, lambda s: _enc(s, "qvalues"), fill=0.0)
         gs = _gather(P, lambda s: _enc(s, "gradient_strengths"), fill=0.0)
         delta = _gather(P, lambda s: _enc(s, "delta"), fill=0.0)
         Delta = _gather(P, lambda s: _enc(s, "Delta"), fill=0.0)
-        TE = _gather(P, lambda s: _enc(s, "TE"), fill=lambda s: s.T)
+        TE = _gather(P, lambda s: _readout_encoding(s, "TE"), fill=lambda s: s.T)
         # the OGSE fields, before the shells are computed (they enter the shell key)
         self.oscillation_frequency = _gather(P, lambda s: _enc(s, "oscillation_frequency"), fill=0.0)
         self.gradient_rise_time = _gather(P, lambda s: _enc(s, "gradient_rise_time"), fill=0.0)
@@ -650,7 +676,7 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         # coherence-pathway quantities the relaxation factors gate on: the stimulated echo's storage time (0 for a
         # spin echo: exp(-TM/T1) = 1) and the time transverse (the whole echo for a spin echo)
         self.TM = _gather(P, lambda s: None if s.TM is None else np.full(s.n_meas, s.TM), fill=0.0)
-        self.tau_perp = _gather(P, lambda s: _enc(s, "tau_perp_SE"), fill=lambda s: s.T)
+        self.tau_perp = _gather(P, lambda s: _readout_encoding(s, "tau_perp_SE"), fill=lambda s: s.T)
         self.tau_perp_SE = self.tau_perp
         self.ste_flip_angles = next((_enc(s, "ste_flip_angles") for s in P if _enc(s, "ste_flip_angles") is not None), None)
         self.refocused = all(_enc(s, "refocused") is not False for s in P)
@@ -699,9 +725,9 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
 
     def _rf_duration(self, role):
         """The duration of the first pulse of ``role`` in the schedule (0 for a hard or absent pulse)."""
-        from dmipy_replay.acquisition.rf import _ROLE_OF_LABEL
+        from dmipy_replay.acquisition.rf import role_of
         for e in self.protocol[0].rf:
-            if _ROLE_OF_LABEL.get(e.label) == role:
+            if role_of(e) == role:
                 return float(e.duration_s)
         return 0.0
 
@@ -727,17 +753,17 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
 
     @property
     def _common_grid(self):
-        n_t, dt = self.protocol[0].n_t, self.protocol[0].dt
-        return all(s.n_t == n_t and abs(s.dt - dt) < 1e-12 * dt for s in self.protocol)
+        echo, dt = self.protocol[0].echo_idx, self.protocol[0].dt
+        return all(s.echo_idx == echo and abs(s.dt - dt) < 1e-12 * dt for s in self.protocol)
 
     @property
     def _grid(self):
         """The models' shared grid ``(n_t, dt)``: the sequences' own when they agree, otherwise the finest step
         over the longest duration (a sequence's gradient is held per step, zero after its readout)."""
         if self._common_grid:
-            return int(self.protocol[0].n_t), float(self.protocol[0].dt)
+            return self.protocol[0].echo_idx + 1, self.protocol[0].dt
         dt = min(float(s.dt) for s in self.protocol)
-        return int(max(round(float(s.T) / dt) for s in self.protocol)) + 1, dt
+        return max(round(s.echo_idx * s.dt / dt) for s in self.protocol) + 1, dt
 
     @property
     def _G(self):
@@ -750,12 +776,12 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         n_t, dt = self._grid
         out = np.zeros((self.number_of_measurements, n_t, 3), np.float32)
         for seq, rows in zip(self.protocol, self.protocol.rows):
-            G = np.asarray(seq.G_eff, np.float32)
-            if seq.n_t == n_t and abs(seq.dt - dt) < 1e-12 * dt:
+            G = np.asarray(_readout_gradient(seq), np.float32)
+            if G.shape[1] == n_t and abs(seq.dt - dt) < 1e-12 * dt:
                 out[rows] = G
             else:                                              # held per step: G[k] plays over [k dt, (k+1) dt)
                 k = np.floor(np.arange(n_t) * dt / float(seq.dt) + 1e-9).astype(int)
-                ok = k < seq.n_t
+                ok = k < G.shape[1]
                 out[np.ix_(rows, np.flatnonzero(ok))] = G[:, k[ok]]
         self.__dict__["_G_cache"] = out
         return out
@@ -785,7 +811,7 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         for seq, rows in zip(self.protocol, self.protocol.rows):
             hit = np.flatnonzero(rows == m)
             if hit.size:
-                return np.asarray(seq.G_eff, np.float64)[int(hit[0])], float(seq.dt)
+                return np.asarray(_readout_gradient(seq)[int(hit[0])], np.float64), seq.dt
         raise IndexError(m)
 
     @property
@@ -865,9 +891,11 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
     @classmethod
     def from_cpmg(cls, n_echoes, TE, bvalues=None, gradient_directions=None, beta_deg=180.0, n_t_per_echo=100,
                   polarity="constant", slew_rate=np.inf, timing=None, min_b_shell_distance=50e6, b0_threshold=10e6):
-        """CPMG through :func:`dmipy_replay.sequences.cpmg`: a 90 and ``n_echoes`` refocusing pulses of ``beta_deg``
-        at ``(k + 1/2) TE``, an echo read at every ``k TE``; the diffusion gradient at ``polarity`` constant or
-        alternating per interval. The scheme's ``TE`` is the train's; the readout is every echo."""
+        """A single CPMG echo through :func:`dmipy_replay.sequences.cpmg`.
+
+        For a train, build the sequence in dmipy-replay and state one readout
+        per sequence before constructing the fitting scheme.
+        """
         from dmipy_replay.sequences import cpmg
         seq = cpmg(n_echoes, TE, gradient_directions=gradient_directions, bvalues=bvalues, polarity=polarity,
                    beta_deg=beta_deg, n_t_per_echo=n_t_per_echo, slew_rate=slew_rate, timing=timing)
@@ -978,7 +1006,11 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
             return self._btensor_cache
         B = np.empty((self.number_of_measurements, 3, 3), dtype=np.float64)
         for seq, rows in zip(self.protocol, self.protocol.rows):
-            B[rows] = np.asarray(seq.btensor(), np.float64)
+            if seq.echo_idx == seq.n_t - 1:
+                B[rows] = seq.btensor()
+            else:
+                from dmipy_replay.acquisition.waveforms import btensor_from_gradient
+                B[rows] = btensor_from_gradient(_readout_gradient(seq), seq.dt)
         self._btensor_cache = B
         return B
 
