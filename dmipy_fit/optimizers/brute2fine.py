@@ -236,8 +236,8 @@ class GlobalBruteOptimizer:
             slices.append((name, ids))
         return slices
 
-    def refinement_starts(self, data, n_starts=2):
-        """The best `n_starts` grid points as starts for the refining stage.
+    def refinement_starts(self, data, n_starts=None):
+        """Up to `n_starts` grid points (by default `Ns`) as starts for the refining stage.
 
         Returns an array of shape (k, Nparameters) in the optimizer's
         normalized units, with k <= n_starts, for `Brute2FineOptimizer`.
@@ -252,16 +252,20 @@ class GlobalBruteOptimizer:
         moving. The further starts therefore do not take the next-best points,
         which can all sit in that same region: they take the best-scoring
         points of the other grid slices of the parameter whose slices differ
-        most in their best score, so that no two starts share that parameter's
-        grid value and the starts do not all sit in one valley of the
-        objective. `Brute2FineOptimizer` refines from the further starts when
-        the first refinement ends on a bound of an optimized scalar parameter, the
-        measured signature of the flat region, and keeps the lowest objective.
+        most in their best score, best slice first, so that no two starts share
+        that parameter's grid value and the starts do not all sit in one valley
+        of the objective -- one start per slice of that parameter's range, at
+        most `Ns` starts in all. `Brute2FineOptimizer` refines from the further
+        starts one after another while the best answer so far ends on a bound
+        of an optimized scalar parameter, the measured signature of the flat
+        region, and keeps the lowest objective.
         """
         if self.global_optimization_grid is not True:
             msg = "Global Parameter Grid could not be set because parameter "
             msg += "initial condition is voxel dependent."
             raise ValueError(msg)
+        if n_starts is None:
+            n_starts = self.Ns
         costs = self._grid_costs(data)
         first = find_minimum_argument(self.signal_grid, data)
         order = np.argsort(costs, kind='stable')
@@ -343,6 +347,8 @@ class Brute2FineOptimizer:
         self.model = model
         self.acquisition_scheme = acquisition_scheme
         self.Ns = Ns
+        # refinements run so far (one per start refined), for inspection
+        self.n_refinements = 0
         self._uses_table = bool(getattr(model, 'tabulation_errors', None))
         if model.N_models > 1 and model.volume_fractions_fixed:
             self.obj_func = self.objective_function_vf_fixed
@@ -456,13 +462,14 @@ class Brute2FineOptimizer:
             with an initial guess or None for parameters that have no guess.
             With several rows, as returned by
             `GlobalBruteOptimizer.refinement_starts`, the first row is refined
-            and, when that refinement ends on a bound of an optimized
-            parameter -- the signature of a flat region of the objective that
-            the coarse grid ranked above the true basin -- the further rows
-            are refined too and the result with the lowest objective is
-            returned; among equal objectives the first row is kept. With fixed
-            volume fractions only the first row is used, as the rows differ
-            only in values that the refinement holds fixed.
+            and, while the best answer so far lies on a bound of an optimized
+            scalar parameter -- the signature of a flat region of the objective
+            that the coarse grid ranked above the true basin -- the next row is
+            refined too, until an answer inside its range has the lowest
+            objective or every row is used; the result with the lowest objective
+            is returned, and among equal objectives the earlier row is kept.
+            With fixed volume fractions only the first row is used, as the rows
+            differ only in values that the refinement holds fixed.
 
         Returns
         -------
@@ -475,16 +482,18 @@ class Brute2FineOptimizer:
         if self.model.N_models > 1 and self.model.volume_fractions_fixed:
             x0_vector = x0_vector[:1]
         x_fine, objective = self._fit_from_start(data, x0_vector[0])
-        if (len(x0_vector) > 1
-                and bound_parameter_counts(self.model, x_fine[None, :])):
-            # The first refinement ended on a bound of an optimized scalar parameter:
-            # the coarse grid may have ranked a flat region of the objective
-            # above the basin that holds the true minimum, so refine from the
-            # further starts as well and keep the lowest objective.
-            for x0_row in x0_vector[1:]:
-                x_alt, objective_alt = self._fit_from_start(data, x0_row)
-                if objective_alt < objective:
-                    x_fine, objective = x_alt, objective_alt
+        self.n_refinements += 1
+        # While the best answer so far lies on a bound of an optimized scalar
+        # parameter, the coarse grid may have ranked a flat region of the
+        # objective above the basin that holds the true minimum: refine from
+        # the next start and keep the lowest objective.
+        for x0_row in x0_vector[1:]:
+            if not bound_parameter_counts(self.model, x_fine[None, :]):
+                break
+            x_alt, objective_alt = self._fit_from_start(data, x0_row)
+            self.n_refinements += 1
+            if objective_alt < objective:
+                x_fine, objective = x_alt, objective_alt
         return x_fine
 
     def _fit_from_start(self, data, x0_vector):
