@@ -7,6 +7,7 @@ from .jax_precision import at_required_precision
 from ..utils.sh_basis import optional_module
 
 from .fitted_modeling_framework import FittedMultiCompartmentModel
+from ..optimizers.amico import fit_amico
 from ..optimizers.brute2fine import (
     GlobalBruteOptimizer, Brute2FineOptimizer, warn_if_parameters_on_bounds)
 from ..optimizers.mix import MixOptimizer
@@ -208,7 +209,7 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             mask=None, solver='brute2fine', Ns=5, maxiter=300,
             N_sphere_samples=30, use_parallel_processing=False,
             number_of_processors=None, batch_size=None, loss_fn=None,
-            sigma_x0=None, sigma_range=(0.001, 0.5)):
+            sigma_x0=None, sigma_range=(0.001, 0.5), *, amico=None):
         """ The main data fitting function of a MultiCompartmentModel.
 
         This function can fit it to an N-dimensional dMRI data set, and returns
@@ -264,6 +265,10 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             - 'brute2fine' to use brute-force optimization.
             - 'mix' to use Microstructure Imaging of Crossing (MIX)
               optimization.
+            - 'amico' to fit nonnegative dictionary weights.
+        amico : AMICOConfig or None
+            Explicit grid, regularization and direction for solver='amico'.
+            This solver returns a FittedAMICO result.
         Ns : integer,
             for brute optimization, decised how many steps are sampled for
             every parameter.
@@ -292,6 +297,10 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             Can be used to recover parameters themselves or other useful
             functions.
         """
+        if amico is not None and solver != "amico":
+            raise ValueError("amico settings require solver='amico'")
+        if solver == "amico" and (loss_fn is not None or use_parallel_processing):
+            raise ValueError("AMICO uses its own convex loss and serial voxel solves")
         if self._tabulated_compartments and solver == 'jax':
             raise ValueError("solver='jax' cannot evaluate a tabulated compartment; use a NumPy solver")
         for compartment in self._tabulated_compartments.values():
@@ -299,8 +308,9 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
         self._check_tissue_model_acquisition_scheme(acquisition_scheme)
         self._check_model_params_with_acquisition_params(acquisition_scheme)
         self._check_acquisition_scheme_has_b0s(acquisition_scheme)
-        self._check_if_volume_fractions_are_fixed()
-        self._check_if_sh_coeff_fixed_if_present()
+        if solver != "amico":
+            self._check_if_volume_fractions_are_fixed()
+            self._check_if_sh_coeff_fixed_if_present()
 
         # Fittable sigma is only supported for the JAX solver.
         if sigma_x0 is not None and solver != 'jax':
@@ -316,6 +326,8 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
         # estimate S0
         self.scheme = acquisition_scheme
         data_ = np.atleast_2d(data)
+        if solver == "amico" and data_.shape[-1] != acquisition_scheme.number_of_measurements:
+            raise ValueError("AMICO data must contain one value per acquisition measurement")
         t2_optimization_active = (
             acquisition_scheme.TE is not None and
             any(v for k, v in self.parameter_optimization_flags.items()
@@ -339,6 +351,17 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
                 TE_b0_mask = np.all([self.scheme.b0_mask, TE_mask], axis=0)
                 S0[..., TE_mask] = np.mean(
                     data_[..., TE_b0_mask], axis=-1)[..., None]
+
+        if solver == "amico":
+            if mask is None:
+                mask = data_[..., 0] > 0
+            else:
+                mask = np.asarray(mask, dtype=bool)
+                if mask.ndim == 0 and np.ndim(data) == 1:
+                    mask = mask.reshape(1)
+                if mask.shape != data_.shape[:-1]:
+                    raise ValueError("AMICO mask must match the voxel dimensions")
+            return fit_amico(self, acquisition_scheme, data_, S0, mask, amico)
 
         if mask is None:
             mask = data_[..., 0] > 0

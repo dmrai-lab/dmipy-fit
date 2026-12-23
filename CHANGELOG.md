@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add AMICO dictionary fitting with ActiveAx and NODDI presets and weighted parameter maps. See the [AMICO guide](docs/amico.md).
 
 ### Upgrading from 3.1.0
 

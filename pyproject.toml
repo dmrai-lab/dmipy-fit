@@ -75,6 +75,7 @@ oracle = [
 dev = [
     "dmipy-fit[oracle]",
     "pytest>=7",
+    "cvxpy>=1.3",  # independent AMICO oracle
     "pytest-cov",
     "nbmake",       # the tutorial notebooks CI executes
     "jupytext",
