@@ -1132,6 +1132,17 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
         self.diffusion_perpendicular = diffusion_perpendicular
         self.n_modes = int(n_modes)
 
+    @staticmethod
+    def _parallel_projection(acquisition_scheme, mu):
+        return np.dot(acquisition_scheme.gradient_directions, utils.unitsphere2cart_1d(np.array(mu)))
+
+    def tabulation_exponents(self, acquisition_scheme, fixed):
+        """The Gaussian axial exponent per m²/s for a fixed cylinder orientation."""
+        if "mu" not in fixed:
+            return {}
+        cos_par = self._parallel_projection(acquisition_scheme, fixed["mu"])
+        return {"lambda_par": -acquisition_scheme.bvalues * cos_par ** 2}
+
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         """Signal of the exact-matrix cylinder for the acquisition's gradient waveform.
         ``use_jax=True`` uses the differentiable GPU batch path (needs the ``[jax]`` extra and a stored
@@ -1141,13 +1152,11 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
         mu = kwargs.get('mu', self.mu)
         R = diameter / 2.
         D = self.diffusion_perpendicular
-        mu_cart = utils.unitsphere2cart_1d(np.array(mu))
-
         _G = getattr(acquisition_scheme, '_G', None)
         n = acquisition_scheme.gradient_directions
         bvals = acquisition_scheme.bvalues
         # parallel axis is free (Gaussian): exact from the scheme's own b-value projection
-        cos_par = np.dot(n, mu_cart)
+        cos_par = self._parallel_projection(acquisition_scheme, mu)
         E_par = np.exp(-bvals * lambda_par * cos_par ** 2)
         if _G is not None:
             dt = float(acquisition_scheme._dt)

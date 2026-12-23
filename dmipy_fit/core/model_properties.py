@@ -33,6 +33,15 @@ class ModelProperties:
     required_precision = 'float32'
 
     @property
+    def compartment_name(self):
+        """Name used as the prefix for this compartment's fit parameters."""
+        return type(self).__name__
+
+    def tabulation_exponents(self, acquisition_scheme, fixed):
+        """Per-measurement log-attenuation slopes for exactly separable parameters."""
+        return {}
+
+    @property
     def parameter_ranges(self):
         """Returns the optimization ranges of the model parameters.
         These ranges are given in O(1) scale so optimization algorithms
@@ -221,15 +230,13 @@ class MultiCompartmentModelProperties:
         model_counts = {}
 
         for model in self.models:
-            if model.__class__ not in model_counts:
-                model_counts[model.__class__] = 1
-            else:
-                model_counts[model.__class__] += 1
+            name = getattr(model, 'compartment_name', type(model).__name__)
+            model_counts[name] = model_counts[name] + 1 if name in model_counts else 1
 
             self.model_names.append(
                 '{}_{:d}_'.format(
-                    model.__class__.__name__,
-                    model_counts[model.__class__]
+                    name,
+                    model_counts[name]
                 )
             )
 

@@ -19,6 +19,7 @@ from .model_properties import (
     homogenize_x0_to_data)
 from .spherical_mean_framework import MultiCompartmentSphericalMeanModel
 from .spherical_harmonics_framework import MultiCompartmentSphericalHarmonicsModel
+from .signal_table import TabulatedCompartment
 
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import cpu_count
@@ -166,6 +167,35 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
                 if self.parameter_optimization_flags[name]:
                     raise ValueError(msg.format(name))
 
+    @property
+    def tabulation_errors(self):
+        """Maximum measured attenuation errors, by compartment prefix."""
+        return {name.rstrip('_'): model.max_error for name, model in zip(self.model_names, self.models)
+                if isinstance(model, TabulatedCompartment)}
+
+    def tabulated_signal_derivatives(self, acquisition_scheme, parameters, *, fixed_fractions):
+        """SI derivatives where the table parameter enters the mixture directly.
+
+        Nonconstant parameter links and global signal transforms leave the
+        numerical derivative to the optimizer.
+        """
+        if any(args for _, _, _, args in self.parameter_links) or {'eta', 'S0_global'} & parameters.keys():
+            return {}
+        parameters = self.add_linked_parameters_to_parameters(parameters)
+        derivatives = {}
+        for i, compartment in enumerate(self.models):
+            if not isinstance(compartment, TabulatedCompartment):
+                continue
+            names = {p: self._inverted_parameter_map[compartment, p]
+                     for p in compartment.parameter_names}
+            values = compartment.signal_derivatives(
+                acquisition_scheme, **{p: parameters[n] for p, n in names.items()})
+            weight = 1.0 if self.N_models == 1 else parameters[self.partial_volume_names[i]]
+            if not fixed_fractions:
+                weight *= self.S0_responses[i]
+            derivatives.update({names[p]: weight * value for p, value in values.items()})
+        return derivatives
+
     @at_required_precision
     def fit(self, acquisition_scheme, data,
             mask=None, solver='brute2fine', Ns=5, maxiter=300,
@@ -255,6 +285,11 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             Can be used to recover parameters themselves or other useful
             functions.
         """
+        for compartment in self.models:
+            if isinstance(compartment, TabulatedCompartment):
+                compartment.check_acquisition(acquisition_scheme)
+                if solver == 'jax':
+                    raise ValueError("solver='jax' cannot evaluate a tabulated compartment; use a NumPy solver")
         self._check_tissue_model_acquisition_scheme(acquisition_scheme)
         self._check_model_params_with_acquisition_params(acquisition_scheme)
         self._check_acquisition_scheme_has_b0s(acquisition_scheme)
