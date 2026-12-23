@@ -157,12 +157,16 @@ def test_a_sphere_with_noncollinear_encoding_uses_the_readers_naive_replay(spher
     _assert_same_bits(got, ref)
     # A row-wise read can average the zero-gradient row. Its phase is zero
     # for every walker and direction, so either estimator gives unity there.
-    expected = ("full-orbit", "naive") if isinstance(m.last_estimator, tuple) else "naive"
-    _assert_estimator(m, ref, expected)
-    naive = _read(sphere, sch, orientation=_axis_lab(mu), estimator="naive")
+    if isinstance(m.last_estimator, tuple):
+        _assert_estimator(m, ref, ("full-orbit", "naive"))
+        row = sch.sequence.select([1])
+        naive = sphere.replay(row, orientation=_axis_lab(mu), tol=None, estimator="naive")[0]
+    else:
+        _assert_estimator(m, ref, "naive")
+        naive = _read(sphere, sch, orientation=_axis_lab(mu), estimator="naive")[1]
     rounding = 8 * np.finfo(np.float64).eps
     npt.assert_allclose(got[0], 1, rtol=0, atol=rounding)
-    npt.assert_allclose(got[1], naive[1], rtol=0, atol=rounding)
+    npt.assert_array_equal(got[1], naive)
 
 
 def test_a_declared_axial_pack_uses_the_orbit_for_exactly_transverse_gradients(axial_cylinder):
