@@ -8,10 +8,9 @@ on:
   workflow_dispatch:
 
 env:
-  # CI installs each dependency from the release commit this revision is tested against: dmipy-sim v3.0.1, dmipy-replay
-  # v0.3.1 and dmipy-analytic v3.1.0, all three on PyPI, so the pinned commits are exactly what `pip install` resolves.
-  DMIPY_SIM_REF: 62ffbea1512a4be0062233dcee391b6c5d51aeaf        # v3.0.1
-  DMIPY_REPLAY_REF: 4d74c3b2e60a56a907cf768ce0f28fe1b05baecc     # v0.3.4
+  # Test the reader and simulator release candidates together with dmipy-analytic v3.1.0.
+  DMIPY_SIM_REF: 33e6c3020c13d96da91cafa59dfb1f5ebc889f1e        # dmipy-sim main, the next release
+  DMIPY_REPLAY_REF: ba2ee61df4f826a5a127ca2e8d6690853006a85e     # dmipy-replay main, the next release
   DMIPY_ANALYTIC_REF: 38120713501708f7f59a26916a2311123d5798b1   # v3.1.0
 
 jobs:
@@ -95,8 +94,7 @@ jobs:
           pip install "dmipy-sim @ git+https://github.com/dmrai-lab/dmipy-sim@${DMIPY_SIM_REF}" \
                       "dmipy-replay @ git+https://github.com/dmrai-lab/dmipy-replay@${DMIPY_REPLAY_REF}" \
                       "dmipy-analytic[special,jax] @ git+https://github.com/dmrai-lab/dmipy-analytic@${DMIPY_ANALYTIC_REF}"
-          # dmipy-fit's own bounds (dmipy-sim>=3,<4, dmipy-replay>=0.2,<0.4, dmipy-analytic>=3,<4) name the releases
-          # above, so the package is installed without resolving them and its extras are listed here.
+          # Install fit without resolving its published dependency bounds against the candidate commits.
           # dipy is the test oracle only (the `oracle` extra); the package never imports it
           pip install --no-deps -e .
           pip install "jax[cpu]>=0.6.2" "jaxopt>=0.8" "numba>=0.57" "nibabel>=5.0" "matplotlib>=3.5" "cvxpy>=1.3" \

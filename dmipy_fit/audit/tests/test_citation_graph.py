@@ -13,9 +13,6 @@ from dmipy_fit.signal_models.sphere_models import (
 from dmipy_fit.signal_models.plane_models import (
     P2PlaneStejskalTannerApproximation,
     P3PlaneCallaghanApproximation)
-from dmipy_fit.signal_models.capped_cylinder_models import (
-    CC2CappedCylinderStejskalTannerApproximation,
-    CC3CappedCylinderCallaghanApproximation)
 from dmipy_fit.signal_models.tissue_response_models import (
     TR1IsotropicTissueResponseModel,
     TR2AnisotropicTissueResponseModel)
@@ -36,7 +33,7 @@ from dmipy_fit.jax.csd_jax import CsdOsqpOptimizer
 
 from dmipy_fit.audit.citations import walk_citation_graph
 from dmipy_fit.audit.methods_section import generate_methods_section, generate_bibtex
-from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS
+from dmipy_sim.substrate.biophysical_constants import BIOPHYSICAL_CONSTANTS, get_constant
 
 
 # ---- All model classes that MUST have _citations ----
@@ -51,8 +48,6 @@ SIGNAL_MODEL_CLASSES = [
     S4SphereGaussianPhaseApproximation,
     P2PlaneStejskalTannerApproximation,
     P3PlaneCallaghanApproximation,
-    CC2CappedCylinderStejskalTannerApproximation,
-    CC3CappedCylinderCallaghanApproximation,
     TR1IsotropicTissueResponseModel,
     TR2AnisotropicTissueResponseModel,
 ]
@@ -212,16 +207,14 @@ def test_constraints_present():
     # ST models
     for cls in [C2CylinderStejskalTannerApproximation,
                 S2SphereStejskalTannerApproximation,
-                P2PlaneStejskalTannerApproximation,
-                CC2CappedCylinderStejskalTannerApproximation]:
+                P2PlaneStejskalTannerApproximation]:
         constraints = cls._validity_constraints
         ids = [c['id'] for c in constraints]
         assert 'SGP' in ids, "{} missing SGP constraint".format(cls.__name__)
 
     # Callaghan models have SGP but NOT long diffusion time
     for cls in [C3CylinderCallaghanApproximation,
-                P3PlaneCallaghanApproximation,
-                CC3CappedCylinderCallaghanApproximation]:
+                P3PlaneCallaghanApproximation]:
         constraints = cls._validity_constraints
         ids = [c['id'] for c in constraints]
         assert 'SGP' in ids, "{} missing SGP constraint".format(cls.__name__)
@@ -246,8 +239,6 @@ def test_constraints_present():
         S4SphereGaussianPhaseApproximation,
         P2PlaneStejskalTannerApproximation,
         P3PlaneCallaghanApproximation,
-        CC2CappedCylinderStejskalTannerApproximation,
-        CC3CappedCylinderCallaghanApproximation,
     ]
     for cls in restricted_classes:
         constraints = cls._validity_constraints
@@ -305,7 +296,8 @@ def test_constraints_present():
 # ---- Test 11: biophysical constants all cited ----
 
 def test_biophysical_constants_all_cited():
-    for name, entry in BIOPHYSICAL_CONSTANTS.items():
+    for name in BIOPHYSICAL_CONSTANTS:
+        entry = get_constant(name)
         # Must have citation
         assert 'citation' in entry, (
             "Biophysical constant '{}' missing 'citation'".format(name))

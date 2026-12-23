@@ -117,9 +117,6 @@ class ModelSubstrate:
         A model or encoding without a supported bound is refused by name.
         """
         from .signal_models.attenuation import OccupancyGatedModel
-        from .signal_models.capped_cylinder_models import (
-            CC2CappedCylinderStejskalTannerApproximation, CC3CappedCylinderCallaghanApproximation,
-        )
         from .signal_models.cylinder_models import (
             C1Stick, C2CylinderStejskalTannerApproximation, C3CylinderCallaghanApproximation,
             C4CylinderGaussianPhaseApproximation, C5CylinderMatrixMethod, C6MonteCarloReplayCylinder,
@@ -137,12 +134,6 @@ class ModelSubstrate:
             return 0, 0.0
         model = self.model
         model_class = type(model)
-        if model_class is CC2CappedCylinderStejskalTannerApproximation:
-            raise ValueError(f"{self.model_name} has no supported angular band: "
-                             "the slab's 1 - cos formula loses attenuation near the transverse axis")
-        if model_class is CC3CappedCylinderCallaghanApproximation:
-            raise ValueError(f"{self.model_name} has no supported angular band: "
-                             "the finite slab sum can drop its ground mode near the transverse axis")
         if model_class in (C2CylinderStejskalTannerApproximation, C3CylinderCallaghanApproximation,
                            C5CylinderMatrixMethod):
             return self._restricted_cylinder_band(
@@ -408,6 +399,8 @@ def _model_class(name):
 
 
 def _echo_time(seq):
+    if seq.echo_idx < seq.n_t - 1:
+        return seq.echo_idx * seq.dt
     enc = getattr(seq, "encoding", None)
     TE = getattr(enc, "TE", None) if enc is not None else None
     if TE is None:

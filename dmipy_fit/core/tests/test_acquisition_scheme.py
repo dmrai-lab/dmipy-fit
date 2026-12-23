@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 from dmipy_fit.data.saved_acquisition_schemes import (
     wu_minn_hcp_acquisition_scheme)
 from dmipy_fit.core.acquisition_scheme import (
+    AcquisitionScheme,
     acquisition_scheme_from_bvalues,
     acquisition_scheme_from_qvalues,
     acquisition_scheme_from_gradient_strengths,
@@ -312,3 +314,51 @@ def test_dti_gradient_table_multi_delta_scheme():
     single = acquisition_scheme_from_bvalues(bvals, dirs, delta=10.2e-3, Delta=16.7e-3)
     gtab1, _ = dti_gradient_table(single)
     np.testing.assert_allclose([gtab1.small_delta, gtab1.big_delta], [10.2e-3, 16.7e-3])
+
+
+@pytest.mark.parametrize("on_at_the_echo", [False, True])
+def test_named_echo_excludes_the_later_gradient_and_relaxation(on_at_the_echo):
+    """The gradient after the echo never counts, also when it is on from the echo sample itself."""
+    from dmipy_analytic.constants import GAMMA
+    from dmipy_replay.acquisition.scanner_sequence import Encoding, ScannerSequence
+    from dmipy_fit.signal_models.gaussian_models import G1Ball
+
+    dt = 1e-3
+    g = np.float32(0.0625)
+    n = 20
+    echo = 45
+    gradient = np.zeros((2, 91, 3), dtype=np.float32)
+    gradient[1, 1:21, 0] = g
+    gradient[1, 21:41, 0] = -g
+    gradient[1, 47:67, 0] = 2 * g
+    gradient[1, 67:87, 0] = -2 * g
+    if on_at_the_echo:
+        gradient[1, echo:echo + 2, 0] = 4 * g
+    through_echo = gradient[:, :echo + 1].copy()
+    through_echo[:, -1] = 0
+    # The moment samples form a triangle. Trapezoidal integration of its
+    # square gives 2*sum(j**2, j=1..n-1) + n**2.
+    b = (GAMMA * float(g) * dt)**2 * dt * (2 * n**3 + n) / 3
+    encoding = Encoding(
+        bvalues=np.array([0, 5 * b]),
+        gradient_directions=np.array([[1., 0, 0], [1., 0, 0]]),
+        TE=np.array([90 * dt, 90 * dt]),
+    )
+    sequence = ScannerSequence(gradient, dt, encoding=encoding, readout=(echo,))
+    scheme = AcquisitionScheme(sequence)
+
+    np.testing.assert_allclose(scheme.TE, echo * dt)
+    np.testing.assert_allclose(scheme.tau_perp, echo * dt)
+    np.testing.assert_array_equal(scheme.waveform_on_shared_grid()[0], through_echo)
+    np.testing.assert_array_equal(scheme.waveform_of(1)[0], through_echo[1])
+    np.testing.assert_allclose(scheme.bvalues, [0, b], rtol=1e-14)
+    np.testing.assert_allclose(scheme.btensor()[:, 0, 0], [0, b], rtol=1e-14)
+    diffusivity = 1.7e-9
+    np.testing.assert_allclose(G1Ball()(scheme, lambda_iso=diffusivity), [1, np.exp(-b * diffusivity)])
+
+
+def test_single_value_scheme_refuses_an_echo_train():
+    from dmipy_replay.sequences import cpmg
+
+    with pytest.raises(ValueError, match="^multi_echo_read:"):
+        AcquisitionScheme(cpmg(2, 8e-3))
