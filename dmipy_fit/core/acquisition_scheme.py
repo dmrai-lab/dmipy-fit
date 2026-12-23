@@ -558,16 +558,31 @@ def _readout_gradient(seq):
     return gradient
 
 
+def _readout_elapsed(seq):
+    readout_s = seq.echo_idx * seq.dt
+    return readout_s if seq.timing is None else seq.timing.echo_elapsed(readout_s)
+
+
+def _fallback_transverse_time(seq):
+    if seq.timing is None or seq.timing.t_prep == 0.0:
+        return seq.T
+    elapsed = _readout_encoding(seq, "TE")
+    return elapsed if seq.TM is None else elapsed - seq.TM
+
+
 def _readout_encoding(seq, field):
     """Encoding at the named echo. Preserve declared values for grids that end at the echo."""
     if seq.echo_idx == seq.n_t - 1:
-        return _enc(seq, field)
+        value = _enc(seq, field)
+        if field == "TE" and value is None and seq.timing is not None and seq.timing.t_prep > 0.0:
+            return _readout_elapsed(seq)
+        return value
     if field == "bvalues":
         from dmipy_replay.acquisition.waveforms import b_from_gradient
         return b_from_gradient(_readout_gradient(seq), seq.dt)
     if field == "tau_perp_SE" and seq.chi_perp is not None:
         return np.sum(seq.chi_perp[:seq.echo_idx], dtype=np.float64) * seq.dt
-    return seq.echo_idx * seq.dt
+    return _readout_elapsed(seq)
 
 
 def _by_te(TE, n_m, build):
@@ -676,7 +691,7 @@ class AcquisitionScheme(PGSEAcquisitionScheme):
         # coherence-pathway quantities the relaxation factors gate on: the stimulated echo's storage time (0 for a
         # spin echo: exp(-TM/T1) = 1) and the time transverse (the whole echo for a spin echo)
         self.TM = _gather(P, lambda s: None if s.TM is None else np.full(s.n_meas, s.TM), fill=0.0)
-        self.tau_perp = _gather(P, lambda s: _readout_encoding(s, "tau_perp_SE"), fill=lambda s: s.T)
+        self.tau_perp = _gather(P, lambda s: _readout_encoding(s, "tau_perp_SE"), fill=_fallback_transverse_time)
         self.tau_perp_SE = self.tau_perp
         self.ste_flip_angles = next((_enc(s, "ste_flip_angles") for s in P if _enc(s, "ste_flip_angles") is not None), None)
         self.refocused = all(_enc(s, "refocused") is not False for s in P)

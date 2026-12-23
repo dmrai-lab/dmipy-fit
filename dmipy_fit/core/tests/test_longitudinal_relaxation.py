@@ -124,3 +124,30 @@ def test_pgste_gates_surface_relaxivity_vs_pgse():
     # PGSE relaxes transversely over the whole (2*delta + TM) echo; PGSTE only over
     # 2*delta transverse + TM longitudinal (T1 >> T2), so PGSTE retains more signal.
     assert E_pgste[0] > E_pgse[0]
+
+
+def test_a_selected_prepared_echo_has_excitation_relative_relaxation_times():
+    from dataclasses import replace
+    from dmipy_replay import SequenceTiming
+    from dmipy_replay.sequences import cpmg
+
+    te = 0.02
+    timing = SequenceTiming(0.0, 0.0, 0.0, t_prep=2e-3)
+    train = cpmg(3, te, n_t_per_echo=100, timing=timing)
+    first = replace(train, readout=train.readout[:1])
+    scheme = AcquisitionScheme(first)
+    npt.assert_allclose(scheme.TE, [te], rtol=1e-12)
+    npt.assert_allclose(scheme.tau_perp, [te], rtol=1e-12)
+
+
+
+def test_selected_prepared_acquisition_without_declared_te_uses_the_excitation_centre():
+    from dataclasses import replace
+    from dmipy_replay import SequenceTiming
+    from dmipy_replay.sequences import pgse
+
+    te = 0.04
+    timing = SequenceTiming(0.0, 0.0, 0.0, t_prep=2e-3)
+    seq = pgse([1, 0, 0], 4e-3, 20e-3, bvalues=0, TE=te, n_t=401, timing=timing)
+    unstated = replace(seq, encoding=replace(seq.encoding, TE=None))
+    npt.assert_allclose(AcquisitionScheme(unstated).TE, [te], rtol=1e-12)
