@@ -95,6 +95,11 @@
   and in JAX, and every composite built on them. Those forwards now evaluate their b = 0 rows on a fixed stand-in timing;
   every other output is unchanged, bit for bit.
 
+### Added
+
+- Tabulate a compartment on one acquisition to speed up repeated NumPy fits.
+  The fit reports the largest interpolation error measured between nodes.
+
 ### Breaking
 
 - **A sequence with several readouts is refused** (`multi_echo_read`), `AcquisitionScheme.from_cpmg` with more than one

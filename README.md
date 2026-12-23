@@ -31,6 +31,27 @@ fit = ball_stick.fit(scheme, data, solver="jax")     # whole slice on GPU
 intra_fraction = fit.fitted_parameters["partial_volume_1"]
 ```
 
+For repeated CPU fits on the same acquisition, build a compartment table once.
+The axis bounds and fixed parameters are in SI units.
+
+```python
+from dmipy_fit.core.signal_table import tabulate_compartment
+from dmipy_fit.signal_models.cylinder_models import C5CylinderMatrixMethod
+
+cylinder = tabulate_compartment(
+    C5CylinderMatrixMethod(), scheme,
+    axes={"diameter": (1e-6, 11e-6)},
+    fixed={"mu": [0., 0.], "lambda_par": 1.7e-9},
+    max_error=1e-4,
+)
+fit = MultiCompartmentModel([cylinder, G1Ball()]).fit(scheme, data)
+print(fit.tabulation_errors)
+```
+
+The table uses the original acquisition object. The reported error is the
+largest difference from the direct compartment signal at the checked points
+between nodes, over all measurements.
+
 ## The signal model
 
 dmipy-fit models the measured signal as a sum of compartments, each carrying its diffusion
