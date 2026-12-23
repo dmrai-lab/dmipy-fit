@@ -1132,6 +1132,17 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
         self.diffusion_perpendicular = diffusion_perpendicular
         self.n_modes = int(n_modes)
 
+    @staticmethod
+    def _parallel_projection(acquisition_scheme, mu):
+        return np.dot(acquisition_scheme.gradient_directions, utils.unitsphere2cart_1d(np.array(mu)))
+
+    def tabulation_exponents(self, acquisition_scheme, fixed):
+        """The Gaussian axial exponent per m²/s for a fixed cylinder orientation."""
+        if "mu" not in fixed:
+            return {}
+        cos_par = self._parallel_projection(acquisition_scheme, fixed["mu"])
+        return {"lambda_par": -acquisition_scheme.bvalues * cos_par ** 2}
+
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         """Signal of the exact-matrix cylinder for the acquisition's gradient waveform.
         ``use_jax=True`` uses the differentiable GPU batch path (needs the ``[jax]`` extra and a stored
@@ -1141,13 +1152,11 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
         mu = kwargs.get('mu', self.mu)
         R = diameter / 2.
         D = self.diffusion_perpendicular
-        mu_cart = utils.unitsphere2cart_1d(np.array(mu))
-
         _G = getattr(acquisition_scheme, '_G', None)
         n = acquisition_scheme.gradient_directions
         bvals = acquisition_scheme.bvalues
         # parallel axis is free (Gaussian): exact from the scheme's own b-value projection
-        cos_par = np.dot(n, mu_cart)
+        cos_par = self._parallel_projection(acquisition_scheme, mu)
         E_par = np.exp(-bvals * lambda_par * cos_par ** 2)
         if _G is not None:
             dt = float(acquisition_scheme._dt)
@@ -1246,6 +1255,13 @@ class C6MonteCarloReplayCylinder(ModelProperties, AnisotropicSignalModelProperti
         self.dataset_dir = dataset_dir
 
     def __call__(self, acquisition_scheme, **kwargs):
+        return self._replay(acquisition_scheme, False, kwargs)
+
+    def signal_with_standard_error(self, acquisition_scheme, **kwargs):
+        """Return attenuation and the replay family's per-measurement uncertainty."""
+        return self._replay(acquisition_scheme, True, kwargs)
+
+    def _replay(self, acquisition_scheme, with_standard_error, kwargs):
         from ..data.mc_replay import (load_replay_family, orient_to_z, surface_relaxivity_of)
         diameter = kwargs.get('diameter', self.diameter)
         mu = kwargs.get('mu', self.mu)
@@ -1262,4 +1278,6 @@ class C6MonteCarloReplayCylinder(ModelProperties, AnisotropicSignalModelProperti
         R = orient_to_z(utils.unitsphere2cart_1d(np.asarray(mu, float)))
         G_rot = G_pack @ R.T                                        # lab → canonical (axis = z)
         rho_over_D = (rho / fam.diffusivity) if rho else 0.0        # exact surface replay knob
-        return fam.replay_interpolated_raw(G_rot, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi)
+        return fam.replay_interpolated_raw(
+            G_rot, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi,
+            with_standard_error=with_standard_error)

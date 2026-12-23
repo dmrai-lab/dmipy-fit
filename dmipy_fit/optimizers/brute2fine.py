@@ -343,6 +343,7 @@ class Brute2FineOptimizer:
         self.model = model
         self.acquisition_scheme = acquisition_scheme
         self.Ns = Ns
+        self._uses_table = bool(getattr(model, 'tabulation_errors', None))
         if model.N_models > 1 and model.volume_fractions_fixed:
             self.obj_func = self.objective_function_vf_fixed
         else:
@@ -350,7 +351,18 @@ class Brute2FineOptimizer:
 
     def objective_function(self, parameter_vector, data):
         "The objective function for brute-force and gradient-based optimizer."
-        if self.model.N_models > 1:
+        _, residual = self._residual(parameter_vector, data)
+        return np.dot(residual, residual) / len(data)
+
+    def objective_function_vf_fixed(self, parameter_vector, data, vf):
+        "The objective function if the volume fractions have been fixed."
+        _, residual = self._residual(parameter_vector, data, vf)
+        return np.dot(residual, residual) / len(data)
+
+    def _residual(self, parameter_vector, data, vf=None):
+        if vf is not None:
+            parameter_vector_ = np.hstack([parameter_vector, vf])
+        elif self.model.N_models > 1:
             nested_fractions = parameter_vector[-(self.model.N_models - 1):]
             normalized_fractions = nested_to_normalized_fractions(
                 nested_fractions)
@@ -365,27 +377,37 @@ class Brute2FineOptimizer:
         parameters.update(
             self.model.parameter_vector_to_parameters(parameter_vector_)
         )
-        E_model = self.model(self.acquisition_scheme, **parameters)
-        E_diff = E_model - data
-        objective = np.dot(E_diff, E_diff) / len(data)
-        return objective
+        if vf is None:
+            E_model = self.model(self.acquisition_scheme, **parameters)
+        else:
+            E_model_sep = self.model(
+                self.acquisition_scheme, quantity="stochastic cost function", **parameters)
+            E_model = np.dot(E_model_sep, vf)
+        return parameters, E_model - data
 
-    def objective_function_vf_fixed(self, parameter_vector, data, vf):
-        "The objective function if the volume fractions have been fixed."
-        parameter_vector_ = np.hstack([parameter_vector, vf])
-        parameter_vector_ = (
-            parameter_vector_ * self.model.scales_for_optimization)
-        parameters = {}
-        parameters.update(
-            self.model.parameter_vector_to_parameters(parameter_vector_)
-        )
-        E_model_sep = self.model(
-            self.acquisition_scheme, quantity="stochastic cost function",
-            **parameters)
-        E_model = np.dot(E_model_sep, vf)
-        E_diff = E_model - data
-        objective = np.dot(E_diff, E_diff) / len(data)
-        return objective
+    def _tabulated_objective(self, x, bounds, data, vf=None):
+        parameters, residual = self._residual(x, data, vf)
+        objective = np.dot(residual, residual) / len(data)
+        derivatives = self.model.tabulated_signal_derivatives(
+            self.acquisition_scheme, parameters, fixed_fractions=vf is not None)
+        gradient = np.zeros_like(x)
+        names = [name for name, card in self.model.parameter_cardinality.items() for _ in range(card)]
+        scales = self.model.scales_for_optimization
+        step = np.sqrt(np.finfo(float).eps)
+        for i, (name, (lo, hi)) in enumerate(zip(names, bounds)):
+            if lo == hi:
+                continue
+            if name in derivatives:
+                gradient[i] = 2 * np.dot(residual, derivatives[name]) * scales[i] / len(data)
+            else:
+                trial = x.copy()
+                if hi - x[i] >= x[i] - lo:
+                    trial[i] = min(x[i] + step, hi)
+                else:
+                    trial[i] = max(x[i] - step, lo)
+                _, shifted = self._residual(trial, data, vf)
+                gradient[i] = np.dot(shifted - residual, shifted + residual) / (len(data) * (trial[i] - x[i]))
+        return objective, gradient
 
     def _refine(self, x0, fit_args, bounds):
         """The local L-BFGS-B stage, run on the objective in units of its value at ``x0``.
@@ -403,6 +425,14 @@ class Brute2FineOptimizer:
         if f0 == 0.0:
             return np.asarray(x0, dtype=float)
         eps = np.finfo(float).eps
+
+        if self._uses_table:
+            def relative_value_and_gradient(x, *args):
+                value, gradient = self._tabulated_objective(x, bounds, *args)
+                return value / f0, gradient / f0
+
+            return minimize(relative_value_and_gradient, x0, args=fit_args, jac=True, bounds=bounds,
+                            method='L-BFGS-B', options={'ftol': eps, 'gtol': eps}).x
 
         def relative_objective(x, *args):
             return self.obj_func(x, *args) / f0

@@ -84,6 +84,8 @@ class FittedMultiCompartmentModel(_FittedModel):
         boolean mask of voxels that were fitted.
     fitted_parameters_vector : array of size (N_data, Nparameters),
         fitted model parameters array.
+    tabulation_errors : dict
+        Maximum observed off-node attenuation errors by tabulated compartment.
     """
 
     def __init__(self, model, S0, mask, fitted_parameters_vector,
@@ -96,6 +98,7 @@ class FittedMultiCompartmentModel(_FittedModel):
         self.fitted_multi_tissue_fractions_vector = (
             fitted_multi_tissue_fractions_vector)
         self.fitted_sigma = fitted_sigma
+        self.tabulation_errors = getattr(model, 'tabulation_errors', {}).copy()
 
     @property
     def fitted_parameters(self):
