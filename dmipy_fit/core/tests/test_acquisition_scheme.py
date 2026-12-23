@@ -316,7 +316,9 @@ def test_dti_gradient_table_multi_delta_scheme():
     np.testing.assert_allclose([gtab1.small_delta, gtab1.big_delta], [10.2e-3, 16.7e-3])
 
 
-def test_named_echo_excludes_the_later_gradient_and_relaxation():
+@pytest.mark.parametrize("on_at_the_echo", [False, True])
+def test_named_echo_excludes_the_later_gradient_and_relaxation(on_at_the_echo):
+    """The gradient after the echo never counts, also when it is on from the echo sample itself."""
     from dmipy_analytic.constants import GAMMA
     from dmipy_replay.acquisition.scanner_sequence import Encoding, ScannerSequence
     from dmipy_fit.signal_models.gaussian_models import G1Ball
@@ -330,6 +332,10 @@ def test_named_echo_excludes_the_later_gradient_and_relaxation():
     gradient[1, 21:41, 0] = -g
     gradient[1, 47:67, 0] = 2 * g
     gradient[1, 67:87, 0] = -2 * g
+    if on_at_the_echo:
+        gradient[1, echo:echo + 2, 0] = 4 * g
+    through_echo = gradient[:, :echo + 1].copy()
+    through_echo[:, -1] = 0
     # The moment samples form a triangle. Trapezoidal integration of its
     # square gives 2*sum(j**2, j=1..n-1) + n**2.
     b = (GAMMA * float(g) * dt)**2 * dt * (2 * n**3 + n) / 3
@@ -343,8 +349,8 @@ def test_named_echo_excludes_the_later_gradient_and_relaxation():
 
     np.testing.assert_allclose(scheme.TE, echo * dt)
     np.testing.assert_allclose(scheme.tau_perp, echo * dt)
-    np.testing.assert_array_equal(scheme.waveform_on_shared_grid()[0], gradient[:, :echo + 1])
-    np.testing.assert_array_equal(scheme.waveform_of(1)[0], gradient[1, :echo + 1])
+    np.testing.assert_array_equal(scheme.waveform_on_shared_grid()[0], through_echo)
+    np.testing.assert_array_equal(scheme.waveform_of(1)[0], through_echo[1])
     np.testing.assert_allclose(scheme.bvalues, [0, b], rtol=1e-14)
     np.testing.assert_allclose(scheme.btensor()[:, 0, 0], [0, b], rtol=1e-14)
     diffusivity = 1.7e-9
