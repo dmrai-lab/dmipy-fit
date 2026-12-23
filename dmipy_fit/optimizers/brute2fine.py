@@ -1,5 +1,6 @@
 from scipy.optimize import brute, minimize
 import os as _os
+import warnings
 from ..utils.utils import cart2mu
 import numpy as np
 from ..utils.sh_basis import optional_module
@@ -13,7 +14,9 @@ __all__ = [
     'Brute2FineOptimizer',
     'nested_to_normalized_fractions',
     'normalized_to_nested_fractions_array',
-    'find_minimum_argument'
+    'find_minimum_argument',
+    'bound_parameter_counts',
+    'warn_if_parameters_on_bounds'
 ]
 
 
@@ -210,6 +213,86 @@ class GlobalBruteOptimizer:
             msg += "initial condition is voxel dependent."
             raise ValueError(msg)
 
+    def _grid_costs(self, data):
+        "The sum-squared error of every point of the signal grid to `data`."
+        return np.sum((self.signal_grid - np.asarray(data, dtype=float)) ** 2,
+                      axis=-1)
+
+    def _slice_ids_per_parameter(self):
+        """For every gridded parameter, the grid-slice index of each grid point.
+
+        Returns a list of (name, slice_ids) over the logical parameters in
+        `parameter_cardinality` order; `slice_ids` has one entry per grid point
+        and identifies the point's value of that parameter (all cardinality
+        components together, so an orientation is one slice per sphere point).
+        """
+        grid = self.parameter_grid
+        slices = []
+        position = 0
+        for name, card in self.model.parameter_cardinality.items():
+            block = grid[:, position:position + card]
+            position += card
+            _, ids = np.unique(block, axis=0, return_inverse=True)
+            slices.append((name, ids))
+        return slices
+
+    def refinement_starts(self, data, n_starts=2):
+        """The best `n_starts` grid points as starts for the refining stage.
+
+        Returns an array of shape (k, Nparameters) in the optimizer's
+        normalized units, with k <= n_starts, for `Brute2FineOptimizer`.
+
+        The first start is the grid point with the lowest sum-squared error to
+        `data`, as `__call__` returns. A coarse grid can rank a flat region of
+        the objective above the basin that holds the true minimum -- near zero
+        cylinder diameter the signal barely changes with the diameter, so the
+        best grid point can sit at the lower bound while the refinement from
+        the next diameter value reaches the true minimum -- and a local
+        refinement started in the flat region stops at the bound without
+        moving. The further starts therefore do not take the next-best points,
+        which can all sit in that same region: they take the best-scoring
+        points of the other grid slices of the parameter whose slices differ
+        most in their best score, so that no two starts share that parameter's
+        grid value and the starts do not all sit in one valley of the
+        objective. `Brute2FineOptimizer` refines from the further starts when
+        the first refinement ends on a bound of an optimized scalar parameter, the
+        measured signature of the flat region, and keeps the lowest objective.
+        """
+        if self.global_optimization_grid is not True:
+            msg = "Global Parameter Grid could not be set because parameter "
+            msg += "initial condition is voxel dependent."
+            raise ValueError(msg)
+        costs = self._grid_costs(data)
+        first = find_minimum_argument(self.signal_grid, data)
+        order = np.argsort(costs, kind='stable')
+        chosen = [first]
+        if n_starts > 1:
+            spread_ids = None
+            spread_key = None
+            for _name, ids in self._slice_ids_per_parameter():
+                n_slices = int(ids.max()) + 1
+                if n_slices < 2:
+                    continue
+                slice_best = np.full(n_slices, np.inf)
+                np.minimum.at(slice_best, ids, costs)
+                low, high = slice_best.min(), slice_best.max()
+                spread = ((high - low) / (high + low)
+                          if (high + low) > 0 else 0.)
+                key = (spread, high)
+                if spread_key is None or key > spread_key:
+                    spread_key = key
+                    spread_ids = ids
+            if spread_ids is not None:
+                used = {spread_ids[first]}
+                for idx in order:
+                    if len(chosen) >= n_starts:
+                        break
+                    if spread_ids[idx] not in used:
+                        used.add(spread_ids[idx])
+                        chosen.append(idx)
+        return (self.parameter_grid[chosen] /
+                self.model.scales_for_optimization)
+
 
 class Brute2FineOptimizer:
     """
@@ -360,21 +443,57 @@ class Brute2FineOptimizer:
     def __call__(self, data, x0_vector):
         """
         Estimates the model parameters given the measured signal attenuation
-        and an initial parameter guess. For parameters that are not given an
-        initial guess, we find a good first guess using a brute-force approach.
+        and one or more initial parameter guesses. For parameters that are not
+        given an initial guess, we find a good first guess using a brute-force
+        approach.
 
         Parameters
         ----------
         data: array of size (Ndata,),
             array containing the measured signal attenuation.
-        x0_vector: array of size (Nparameters,),
+        x0_vector: array of size (Nparameters,) or (Nstarts, Nparameters),
             initial guess array that either contains a float for parameters
             with an initial guess or None for parameters that have no guess.
+            With several rows, as returned by
+            `GlobalBruteOptimizer.refinement_starts`, the first row is refined
+            and, when that refinement ends on a bound of an optimized
+            parameter -- the signature of a flat region of the objective that
+            the coarse grid ranked above the true basin -- the further rows
+            are refined too and the result with the lowest objective is
+            returned; among equal objectives the first row is kept. With fixed
+            volume fractions only the first row is used, as the rows differ
+            only in values that the refinement holds fixed.
 
         Returns
         -------
         x_fine: array of size (Nparameters,),
             array of the optimized model parameters.
+        """
+        x0_vector = np.asarray(x0_vector, dtype=float)
+        if x0_vector.ndim == 1:
+            x0_vector = x0_vector[None, :]
+        if self.model.N_models > 1 and self.model.volume_fractions_fixed:
+            x0_vector = x0_vector[:1]
+        x_fine, objective = self._fit_from_start(data, x0_vector[0])
+        if (len(x0_vector) > 1
+                and bound_parameter_counts(self.model, x_fine[None, :])):
+            # The first refinement ended on a bound of an optimized scalar parameter:
+            # the coarse grid may have ranked a flat region of the objective
+            # above the basin that holds the true minimum, so refine from the
+            # further starts as well and keep the lowest objective.
+            for x0_row in x0_vector[1:]:
+                x_alt, objective_alt = self._fit_from_start(data, x0_row)
+                if objective_alt < objective:
+                    x_fine, objective = x_alt, objective_alt
+        return x_fine
+
+    def _fit_from_start(self, data, x0_vector):
+        """Refine one start; returns the fitted vector and its objective.
+
+        `x0_vector` is one start of size (Nparameters,), with NaN for
+        parameters without an initial guess. The objective is evaluated at the
+        refined point in the nested-fraction units the refinement optimized,
+        so the objectives of several starts are comparable.
         """
         bounds = self.model.bounds_for_optimization
         bounds_brute = []
@@ -400,7 +519,7 @@ class Brute2FineOptimizer:
             bounds_brute = bounds_brute[:-1]
             bounds_fine = bounds_fine[:-1]
             x0_vector = x0_vector[:-1]
-            fit_args = (data,)
+            fit_args: tuple = (data,)
         elif self.model.N_models > 1 and self.model.volume_fractions_fixed:
             # separate nonlinear and linear parameters
             vfs = x0_vector[-self.model.N_models:]
@@ -419,6 +538,7 @@ class Brute2FineOptimizer:
             x0_brute = x0_vector
 
         x_fine_nested = self._refine(x0_brute, fit_args, bounds_fine)
+        objective = self.obj_func(x_fine_nested, *fit_args)
         if self.model.N_models > 1 and not self.model.volume_fractions_fixed:
             nested_fractions = x_fine_nested[-(self.model.N_models - 1):]
             normalized_fractions = nested_to_normalized_fractions(
@@ -430,7 +550,73 @@ class Brute2FineOptimizer:
             x_fine = np.hstack([x_fine_nested, vfs])
         else:
             x_fine = x_fine_nested
-        return x_fine
+        return x_fine, objective
+
+
+def bound_parameter_counts(model, parameter_vectors, rtol=1e-6):
+    """Count, per optimized scalar parameter, the fitted vectors on a bound.
+
+    Parameters
+    ----------
+    model: dmipy MultiCompartmentModel instance,
+        the fitted model; only scalar parameters flagged for optimization are
+        checked. Orientations are skipped: a pole coordinate is a singularity
+        of the parameterization, not a constraint the data violated (axes are
+        compared up to sign and at the poles). Coefficient vectors are skipped:
+        they have no per-component physical range. Passive and fixed parameters
+        are skipped.
+    parameter_vectors: array of size (Nvectors, Nparameters),
+        fitted parameter vectors in the optimizer's normalized units, as
+        `model.bounds_for_optimization`.
+    rtol: float,
+        a component counts as on a bound when it lies within `rtol` of its
+        range's width from that bound.
+
+    Returns
+    -------
+    counts: dict,
+        {parameter_name: number of vectors on a bound of that parameter's
+        range}, only for parameters with at least one such vector.
+    """
+    vectors = np.atleast_2d(np.asarray(parameter_vectors, dtype=float))
+    bounds = model.bounds_for_optimization
+    counts = {}
+    position = 0
+    for name, card in model.parameter_cardinality.items():
+        if card != 1 or not model.parameter_optimization_flags[name]:
+            position += card
+            continue
+        low, high = bounds[position]
+        tolerance = rtol * (high - low)
+        column = vectors[:, position]
+        position += 1
+        on_bound = (column <= low + tolerance) | (column >= high - tolerance)
+        count = int(np.count_nonzero(on_bound))
+        if count:
+            counts[name] = count
+    return counts
+
+
+def warn_if_parameters_on_bounds(model, parameter_vectors, rtol=1e-6):
+    """Warn once when fitted scalar parameters lie on a bound of their range.
+
+    The warning names every optimized scalar parameter that ended on a bound of
+    its range and the number of fitted vectors affected; the fitted values
+    themselves are kept. See `bound_parameter_counts` for the arguments and for
+    which parameters are checked.
+    """
+    counts = bound_parameter_counts(model, parameter_vectors, rtol)
+    if not counts:
+        return
+    n_vectors = len(np.atleast_2d(parameter_vectors))
+    details = ', '.join(
+        '{} in {} of {} voxels'.format(name, count, n_vectors)
+        for name, count in counts.items())
+    warnings.warn(
+        'The fit ended on a bound of the parameter range for ' + details +
+        '. The fitted values are kept; a parameter on a bound can mean the '
+        'data do not constrain it inside its range.',
+        UserWarning, stacklevel=2)
 
 
 def nested_to_normalized_fractions(nested_fractions):
