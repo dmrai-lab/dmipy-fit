@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 import numpy as np
 from scipy.optimize import minimize, nnls
@@ -29,6 +29,7 @@ class AMICOConfig:
     l1_compartments: Sequence[int]
     support_threshold: float | None = None
     optimality_tolerance: float | None = None
+    summarize: Callable[[dict, np.ndarray], dict] | None = None
 
     def __post_init__(self):
         blocks = tuple(tuple(MappingProxyType({
@@ -83,6 +84,7 @@ class FittedAMICO:
     direction: np.ndarray | None
     normalized_signal: np.ndarray
     S0: np.ndarray
+    indices: dict
 
     @property
     def grid(self):
@@ -294,4 +296,5 @@ def fit_amico(model, scheme, data, s0, mask, config):
 
     weights[mask] = fitted_weights
     prediction[mask] = fitted_prediction
-    return FittedAMICO(weights, parameters, config, mask, direction_map, prediction, s0)
+    indices = config.summarize(parameters, weights) if config.summarize is not None else {}
+    return FittedAMICO(weights, parameters, config, mask, direction_map, prediction, s0, indices)
