@@ -69,8 +69,8 @@ acquisition from the weighted responses.
 ## Diameter bias in a noiseless example
 
 The signals were generated with the same cylinder, zeppelin and ball as the
-fits, using a fixed known axis and fractions 0.55, 0.35 and 0.10. The active
-grid fits used the paper's ridge weight (0.1) and the same seven zeppelin nodes.
+fits, using a fixed known axis and fractions 0.55, 0.35 and 0.10. The grid fits
+used the same seven zeppelin nodes throughout the ridge sweep.
 The nonlinear `brute2fine` fit used the same known axis and fixed diffusivities
 for the axial and isotropic terms, while fitting perpendicular diffusivity and
 continuous diameter. The listed errors are estimate minus truth in µm and
