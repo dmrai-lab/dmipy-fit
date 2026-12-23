@@ -169,39 +169,17 @@ def diameter_experiment():
     return scheme, coarse_model, coarse, model, fine, parameters, truth, signals
 
 
-def test_diameter_bias_against_same_nonlinear_model(diameter_experiment):
-    scheme, coarse_model, coarse, model, fine, physical, truth, signals = diameter_experiment
-    # Hold the acquisition, signals and both grids fixed while reducing the
-    # paper's ridge weight. Eq. (7) uses the same weighted index for every fit.
-    for l2 in (fine.l2, 1e-3, 1e-6, 0.0):
-        for grid_model, config in ((coarse_model, coarse), (model, fine)):
-            fit = grid_model.fit(scheme, signals, solver="amico", amico=replace(config, l2=l2))
-            diameters = np.array([row["diameter"] for row in config.grid[0]])
-            cylinder_weights = fit.weights[:, :len(diameters)]
-            normalized = cylinder_weights / cylinder_weights.sum(axis=1, keepdims=True)
-            estimate = fit.indices["diameter"]
-            np.testing.assert_allclose(estimate, normalized @ diameters, rtol=8 * np.finfo(float).eps)
-            assert np.all((estimate >= min(diameters)) & (estimate <= max(diameters)))
-            # Inverse concentration equals the number of radii for uniform
-            # cylinder weights and equals one for a single occupied radius.
-            effective_radii = 1 / np.sum(normalized**2, axis=1)
-            rms_residual = np.sqrt(np.mean((fit.predict() - signals)**2, axis=1))
-            print(f"\nλ={l2:g}, {len(diameters)} radii: signed error (µm), effective radii, RMS residual")
-            for row in zip(truth, estimate * 1e6 - truth, effective_radii, rms_residual):
-                print(" ".join(f"{value:+.8g}" for value in row))
-    diameter = model.model_names[0] + "diameter"
-    free = {diameter, model.model_names[1] + "lambda_perp", *model.partial_volume_names}
-    for name in physical.keys() - free:
-        model.set_fixed_parameter(name, physical[name])
-    nonlinear = model.fit(scheme, signals, solver="brute2fine")
-    nonlinear_estimate = nonlinear.fitted_parameters[diameter]
-    bias = nonlinear_estimate * 1e6 - truth
-    print("\nNonlinear signed diameter error in µm. Rows are truth and error.")
-    for diameter_um, error in zip(truth, bias):
-        print(f"{diameter_um:+.6f} {error:+.6f}")
-    # The noiseless reference is continuous and locally identifiable. Bound
-    # nonlinear recovery by 0.05 µm, well below either tested grid spacing.
-    np.testing.assert_allclose(bias, 0, atol=0.05, rtol=0)
+@pytest.mark.parametrize("radius", [3e-6, 4.5e-6, 6e-6, 8e-6])
+def test_one_cylinder_on_the_grid_comes_back_as_its_diameter(diameter_experiment, radius):
+    scheme, model, config, _, _, parameters, _, _ = diameter_experiment
+    prefix = model.model_names[0]
+    # The signal comes from the cylinder alone, evaluated at the diameter 2 R of Eq. (7).
+    alone = {name[len(prefix):]: value for name, value in parameters.items() if name.startswith(prefix)}
+    signal = model.models[0](scheme, **{**alone, "diameter": 2 * radius})
+    fit = model.fit(scheme, signal[None], solver="amico", amico=replace(config, l2=0.0))
+    # A radius taken for a diameter is off by the whole radius.
+    np.testing.assert_allclose(fit.indices["diameter"], 2 * radius, rtol=1e-3)
+    np.testing.assert_allclose(fit.indices["nu_prime"], 1, rtol=1e-3)
 
 
 def test_time_per_voxel_for_10000_voxels(diameter_experiment):

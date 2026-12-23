@@ -66,40 +66,10 @@ A block with zero weight has undefined means (NaN). `result.config` records the
 grid and regularization used, and `result.predict()` reconstructs the measured
 acquisition from the weighted responses.
 
-## Diameter bias in a noiseless example
+## Choosing the ridge weight
 
-The signals were generated with the same cylinder, zeppelin and ball as the
-fits, using a fixed known axis and fractions 0.55, 0.35 and 0.10. The grid fits
-used the same seven zeppelin nodes throughout the ridge sweep.
-The nonlinear `brute2fine` fit used the same known axis and fixed diffusivities
-for the axial and isotropic terms, while fitting perpendicular diffusivity and
-continuous diameter. The listed errors are estimate minus truth in µm and
-apply to the acquisition in `test_diameter_bias_against_same_nonlinear_model`.
-The coarser radius grid is the example above. The finer grid uses 22 uniformly
-spaced radii from 0.01 to 10 µm.
-
-| True diameter (µm) | λ = 0.1, 7 radii | λ = 0.1, 22 radii | λ = 0, 7 radii | λ = 0, 22 radii | Nonlinear |
-|---:|---:|---:|---:|---:|---:|
-| 1.5 | +1.641 | +2.537 | −1.450 | −1.455 | −0.000189 |
-| 3.5 | +0.252 | +1.249 | −0.257 | −0.090 | −0.000013 |
-| 5.5 | +0.714 | +1.520 | −0.193 | +0.013 | −0.000004 |
-| 7.5 | +2.129 | +2.383 | +0.349 | +0.044 | −0.000002 |
-| 10.5 | +2.496 | +2.349 | +0.760 | +0.090 | +0.000001 |
-
-At λ = 0.1, the finer grid increases the positive bias in four of the five
-cases. Equation (5) rewards splitting weight among similar signal responses,
-since a fixed total weight $w$ split evenly over $k$ atoms contributes only
-$w^2/k$ to the squared norm. Equation (7) then averages the resulting cylinder
-weights over the corresponding diameters. At 1.5 µm, the effective number of
-occupied radii ($1/\sum_j p_j^2$, with $p_j$ the normalized cylinder weights)
-is 3.15 on the coarse grid and 8.83 on the finer grid. As λ goes from 0.1
-through 0.001 and 0.000001 to zero, the finer grid's signed error for this
-diameter changes from +2.537 to +0.030, −0.728 and −1.455 µm.
-
-The test checks the reported index directly against the diameter-weighted
-mean at each λ. At zero ridge, both grids put almost all the 1.5 µm case's
-cylinder weight at the smallest grid node despite an RMS signal residual of
-about $1.55\times10^{-5}$ of baseline. For the other four diameters the
-finer unregularized grid reduces the absolute error. These numbers reflect
-this acquisition and example grids, which sample both continuous diameter
-and perpendicular diffusivity at discrete nodes.
+The ridge spreads weight over atoms with similar responses, so an index that averages over the grid, such as the
+ActiveAx diameter, depends on the ridge weight, on the number of measurements and on the grid. The paper chose
+$\lambda = 0.1$ for its own protocol. The squared residual is a sum over measurements, so the same $\lambda$ acts more
+strongly on a shorter protocol. Set it for your own protocol: scale it with the number of measurements, or sweep it on
+simulated signals with known parameters.
