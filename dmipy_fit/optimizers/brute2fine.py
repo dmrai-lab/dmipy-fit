@@ -255,7 +255,7 @@ class GlobalBruteOptimizer:
         most in their best score, so that no two starts share that parameter's
         grid value and the starts do not all sit in one valley of the
         objective. `Brute2FineOptimizer` refines from the further starts when
-        the first refinement ends on a bound of an optimized parameter, the
+        the first refinement ends on a bound of an optimized scalar parameter, the
         measured signature of the flat region, and keeps the lowest objective.
         """
         if self.global_optimization_grid is not True:
@@ -447,7 +447,7 @@ class Brute2FineOptimizer:
         x_fine, objective = self._fit_from_start(data, x0_vector[0])
         if (len(x0_vector) > 1
                 and bound_parameter_counts(self.model, x_fine[None, :])):
-            # The first refinement ended on a bound of an optimized parameter:
+            # The first refinement ended on a bound of an optimized scalar parameter:
             # the coarse grid may have ranked a flat region of the objective
             # above the basin that holds the true minimum, so refine from the
             # further starts as well and keep the lowest objective.
@@ -524,13 +524,17 @@ class Brute2FineOptimizer:
 
 
 def bound_parameter_counts(model, parameter_vectors, rtol=1e-6):
-    """Count, per optimized parameter, the fitted vectors lying on a bound.
+    """Count, per optimized scalar parameter, the fitted vectors on a bound.
 
     Parameters
     ----------
     model: dmipy MultiCompartmentModel instance,
-        the fitted model; only parameters flagged for optimization are
-        checked, passive and fixed parameters are skipped.
+        the fitted model; only scalar parameters flagged for optimization are
+        checked. Orientations are skipped: a pole coordinate is a singularity
+        of the parameterization, not a constraint the data violated (axes are
+        compared up to sign and at the poles). Coefficient vectors are skipped:
+        they have no per-component physical range. Passive and fixed parameters
+        are skipped.
     parameter_vectors: array of size (Nvectors, Nparameters),
         fitted parameter vectors in the optimizer's normalized units, as
         `model.bounds_for_optimization`.
@@ -549,16 +553,14 @@ def bound_parameter_counts(model, parameter_vectors, rtol=1e-6):
     counts = {}
     position = 0
     for name, card in model.parameter_cardinality.items():
-        if not model.parameter_optimization_flags[name]:
+        if card != 1 or not model.parameter_optimization_flags[name]:
             position += card
             continue
-        on_bound = np.zeros(len(vectors), dtype=bool)
-        for i in range(card):
-            low, high = bounds[position + i]
-            tolerance = rtol * (high - low)
-            column = vectors[:, position + i]
-            on_bound |= (column <= low + tolerance) | (column >= high - tolerance)
-        position += card
+        low, high = bounds[position]
+        tolerance = rtol * (high - low)
+        column = vectors[:, position]
+        position += 1
+        on_bound = (column <= low + tolerance) | (column >= high - tolerance)
         count = int(np.count_nonzero(on_bound))
         if count:
             counts[name] = count
@@ -566,11 +568,12 @@ def bound_parameter_counts(model, parameter_vectors, rtol=1e-6):
 
 
 def warn_if_parameters_on_bounds(model, parameter_vectors, rtol=1e-6):
-    """Warn once when fitted parameters lie on a bound of their range.
+    """Warn once when fitted scalar parameters lie on a bound of their range.
 
-    The warning names every optimized parameter that ended on a bound of its
-    range and the number of fitted vectors affected; the fitted values
-    themselves are kept. See `bound_parameter_counts` for the arguments.
+    The warning names every optimized scalar parameter that ended on a bound of
+    its range and the number of fitted vectors affected; the fitted values
+    themselves are kept. See `bound_parameter_counts` for the arguments and for
+    which parameters are checked.
     """
     counts = bound_parameter_counts(model, parameter_vectors, rtol)
     if not counts:

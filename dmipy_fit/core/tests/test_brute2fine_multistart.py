@@ -16,9 +16,10 @@ import pytest
 from dmipy_fit.core.acquisition_scheme import (
     acquisition_scheme_from_gradient_strengths)
 from dmipy_fit.core.modeling_framework import MultiCompartmentModel
-from dmipy_fit.optimizers.brute2fine import GlobalBruteOptimizer
+from dmipy_fit.optimizers.brute2fine import (GlobalBruteOptimizer,
+                                             bound_parameter_counts)
 from dmipy_fit.signal_models.cylinder_models import (
-    C4CylinderGaussianPhaseApproximation)
+    C1Stick, C4CylinderGaussianPhaseApproximation)
 from dmipy_fit.signal_models.gaussian_models import G1Ball
 
 DIAMETER = 'C4CylinderGaussianPhaseApproximation_1_diameter'
@@ -141,3 +142,14 @@ def test_no_bound_warning_when_parameters_are_interior(model, scheme):
         warnings.simplefilter('always')
         model.fit(scheme, data)
     assert not [w for w in caught if BOUND_WARNING in str(w.message)]
+
+
+def test_bound_counts_check_scalars_and_skip_orientations():
+    "Only scalar optimized parameters are checked; a pole coordinate is not a bound hit."
+    model = MultiCompartmentModel([C1Stick(), G1Ball()])
+    # normalized units: mu (theta, phi), lambda_par, lambda_iso, pv0, pv1
+    at_pole = np.array([[0.0, 0.0, 1.7, 0.85, 0.5, 0.5]])
+    assert bound_parameter_counts(model, at_pole) == {}
+    on_bound = np.array([[0.7, 0.4, 3.0, 0.85, 0.01, 0.99]])
+    assert bound_parameter_counts(model, on_bound) == {
+        'C1Stick_1_lambda_par': 1, 'partial_volume_0': 1, 'partial_volume_1': 1}
