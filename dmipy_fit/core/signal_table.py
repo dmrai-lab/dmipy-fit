@@ -43,7 +43,8 @@ def _bounds(bounds, name):
     return lo, hi
 
 
-def _scaled_bounds(lo, hi, scale):
+def _scaled_bounds(bounds, scale):
+    lo, hi = bounds
     lower, upper = lo / scale, hi / scale
     if lower * scale < lo:
         lower = np.nextafter(lower, np.inf)
@@ -81,7 +82,7 @@ class TabulatedCompartment(ModelProperties):
         ranges = {**axes, **{name: bounds for name, (bounds, _) in factors.items()}}
         scales = compartment.parameter_scales
         types = compartment.parameter_types
-        self._parameter_ranges = {name: _scaled_bounds(*ranges[name], scales[name])
+        self._parameter_ranges = {name: _scaled_bounds(ranges[name], scales[name])
                                   for name in scales if name in ranges}
         self._parameter_scales = {name: scales[name] for name in self._parameter_ranges}
         self._parameter_types = {name: types[name] for name in self._parameter_ranges}

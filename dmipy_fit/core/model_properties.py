@@ -227,7 +227,7 @@ class MultiCompartmentModelProperties:
         """Prepares the parameter ranges, scales, cadinality and parameter
         upon instantiating the MultiCompartmentModel"""
         self.model_names = []
-        model_counts = {}
+        model_counts: dict[str, int] = {}
 
         for model in self.models:
             name = getattr(model, 'compartment_name', type(model).__name__)
