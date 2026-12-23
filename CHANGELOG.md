@@ -2,112 +2,61 @@
 
 ## Unreleased
 
-- **Echo times of a sequence with preparation time.** `AcquisitionScheme` counts the echo time and the transverse time
-  from the centre of the excitation, also when one echo of a train is selected. Before, a sequence built with
-  `SequenceTiming(t_prep=...)` had its preparation counted in. A sequence without preparation gives the same values.
+### Upgrading from 3.1.0
 
-- Replay families resolve their manifest and lazy pack reads at the same Hub
-  commit. Simulator constants in the citation audit use the public resolver.
+Use dmipy-replay 0.4 with dmipy-sim 4.0, dmipy-fit 4.0, dmipy-design 4.0, dmipy-tract 0.2 and the umbrella package dmipy 4.0, for the components you install.
+Read **What stops a script** first if you import capped cylinders, select echoes, prune gradient waveforms, use custom sequences or load replay packs.
+Then read **Numbers that change without an error** before reusing reference signals, in particular for Watson dispersion, echo timing or Monte-Carlo replay.
+Read the [dmipy-replay changelog](https://github.com/dmrai-lab/dmipy-replay/blob/main/CHANGELOG.md) if you build acquisitions or read packs, and the [dmipy-sim changelog](https://github.com/dmrai-lab/dmipy-sim/blob/main/CHANGELOG.md) if you simulate walks or build packs.
 
-- **`ModelSubstrate` declares an angular band for dispersed phantom replay.** Sticks,
-  zeppelins (including the temporal zeppelin when PGSE timing is available), and
-  Gaussian-phase cylinders use a uniform bound from their quadratic exponent,
-  including the eigenvalue spread under tensor-valued encoding. Pose-independent
-  compartments declare degree zero. The short-pulse long-time cylinder, the
-  Callaghan cylinder with clearance from its removable poles, and the
-  matrix-method cylinder when the projected echo's sign can be certified use
-  even Chebyshev bounds. Pack-backed models direct dispersed replay to the
-  pack itself.
-  Point poses and the dmipy-replay 0.3.4 interface remain supported.
+### What stops a script
 
-- **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
-  reader selects the full rotational average for eligible sphere packs, conditional axial diffusion
-  for eligible cylinders, the axial orbit average, or its naive read. The model uses all stored
-  bands (`tol=None`) and passes through transverse surface relaxivity.
-  The amplitude of the echo's RF pathway (1/2 for a stimulated echo) and the voxel's
-  own dephasing on an unbalanced encoding are left out, as in every other compartment. The full rotational average
-  is pose-independent to roundoff. Exactly transverse encodings can switch a cylinder with declared
-  axial diffusion to the axial orbit, following the reader's rule. `last_estimator` and
-  `last_estimator_reason` describe the read, including the plain mean in dmipy-replay 0.3.4.
-  **Pass `estimator="naive"` for the previous compiled speed and values.** For 1,500 walkers, 48 bands and
-  nine measurements, a warmed sphere call on one CPU thread
-  took 86.9 ms with `auto` and 28.5 ms with `naive` (median of five batches of 30 calls).
+- `ModuleNotFoundError: No module named 'dmipy_fit.signal_models.capped_cylinder_models'` — Remove the import and calls to `CC2CappedCylinderStejskalTannerApproximation` and `CC3CappedCylinderCallaghanApproximation`. The old Stejskal–Tanner approximation could give zero signal for a transverse gradient. For a finite cylinder, pass a closed, capped mesh through `dmipy_sim.spec.spec_of`, run `dmipy_sim.walk` and `dmipy_sim.build_replay_pack`, then pass the pack and its lab axis `mu` to `dmipy_fit.signal_models.replay_models.MonteCarloReplay`. See the dmipy-sim changelog for the pack-building changes. `C6MonteCarloReplayCylinder` is for the impermeable cylinder reference family with unrestricted motion along the axis.
+- `ValueError: multi_echo_read: an AcquisitionScheme fits one value per measurement` — For CPMG or another sequence with several readouts, build one scheme per echo with `[AcquisitionScheme(dataclasses.replace(seq, readout=(k,))) for k in seq.readout]`.
+- `ValueError: a sequence of this scheme has no family` or `the sequence family … is not one the analytical models can tell …` — Use a public `AcquisitionScheme` builder that describes how each row was made. For a custom played gradient, use `AcquisitionScheme.from_waveform`.
+- `TypeError: a scheme that carries a gradient waveform must say how each row was built` — Rebuild a custom scheme passed to C4 using `AcquisitionScheme.from_pgse` for PGSE or `AcquisitionScheme.from_waveform` for a sampled gradient.
+- `ValueError: cannot prune this acquisition scheme: … rows play a gradient waveform` — Use `seq.select(rows)` on the acquisition sequence, build `AcquisitionScheme` from the selected sequence, and select the same measurement rows from the data.
+- `ValueError: a … row needs gradient strength and timing (delta, Delta) for the closed form` — Supply the strength and pulse timings for PGSE or PGSTE rows used with C4. Build a designed sequence with `AcquisitionScheme.from_waveform`.
+- `ValueError: … must be non-negative (a diffusivity)` — Fix a negative axial diffusivity passed to C4 or its waveform kernel. If the error says a parameter `is not set` or `must be a finite number`, supply its finite physical value.
+- `ValueError: … cannot meet sh_tolerance` or `no l_max up to 40 meets sh_tolerance` — For Watson dispersion, leave `l_max` unset to select the order automatically, or raise it if you set it. If even order 40 cannot meet the tolerance, relax the tolerance or use a smaller Watson concentration `kappa` if physically appropriate.
+- `ValueError: … gives an unphysical attenuation` — Check the inputs and the compartment kernel if a Watson-dispersed signal falls outside its physical range. If you overrode `l_max`, leave it unset and retry.
+- `ValueError: … has no order to set here`, `l_max must be a non-negative even integer` or `sh_tolerance=… is not finite or is below …` — Leave `l_max` unset for a fixed-order kernel. Where an override is supported, use an even nonnegative order and a finite tolerance at or above the minimum named in the error.
+- `ValueError: … has no supported angular band … for dispersed replay` or a diagnostic about inputs, error budget or cylinder resonance — For a phantom with a distribution of orientations, supply any missing physical inputs or use a model with a certified bound for the acquisition. For a pack-backed compartment put the pack itself in the phantom. For a single orientation use a point pose.
+- `ValueError: … names a Hub revision. A local family has no revision.` — Omit `revision` when loading a replay family from a local directory, including one set through `SUBSTRATE_COMMONS_DATA`.
+- `ValueError: coherence_gate must give … samples through the readout` — If you supply a gate to `MonteCarloReplay`, give one value per gradient sample on the scheme's grid through the selected echo.
 
-- **`SD1WatsonDistributed` on a waveform (OGSE, b-tensor) scheme agrees with the direct orientation average.** Faults
-  made the dispersed Gaussian-phase cylinder too low on a trapezoid OGSE (5 um diameter, kappa 16, D = 1.7e-9 m^2/s:
-  -0.019 at 1 lobe, 13 ms, 300 mT/m; -0.045 at 4 lobes, 29 ms, 300 mT/m).
-  (1) `signal_lm` expanded at a fixed order 8, which converges at kappa = 16 only near 20. The order is now an
-  argument (`signal_lm(scheme, l_max=...)`) and, in `SD1WatsonDistributed(models, sh_tolerance=1e-4, l_max=None)`, is
-  derived: the smallest of 8, 12, ..., 40 (never below the order 8 the path always used) at which a Cauchy-Schwarz
-  bound on the truncated orders (`utils.sh_analytical.watson_truncation_bound`) is within `sh_tolerance` for every
-  measurement; a requested `l_max` that cannot meet it, or a kappa no order up to 40 resolves, is refused by name, as
-  is a requested order whose result is not a physical attenuation. A kernel whose `signal_lm` takes no `l_max` (or that
-  gives no `signal_squared_integral`), and the Bingham path, keep the kernel's own fixed order and call signature.
-  (2) The Watson coefficients of the waveform path come from `utils.sh_analytical.watson_sh_stable` (zonal integrals by
-  quadrature). The upward recurrence of `dmipy_analytic.orientation.watson_sh` loses every digit above order ~24 at
-  kappa ~ 1 (attenuation -0.87 at order 32 and -1e5 at order 40 for a case whose value is 0.186), so an order that
-  passed the truncation bound could return an unphysical value.
-  (3) The cylinder's exponent was expanded in its fast-eigenmode limit (`C int G^2 dt`, valid when the slowest mode
-  relaxes within the waveform's time scale). It is exactly of order two in the axis, so the order was never the cause
-  (`gamma_lm` has no order to truncate); the limit was: 7 % of the exponent at 300 mT/m for a 5 um cylinder. The
-  exponent is now the cylinder's own coefficient tensor at its finite relaxation times
-  (`cylinder_models.perpendicular_exponent_tensor`), with the double integral taken over the gradient held in each
-  step (the waveform the scheme plays, as the matrix-method compartments and the simulator read it), not sampled at
-  the steps: the two differ by 3e-5 of the exponent on a 38.8 us step and by a factor of two on two 1 ms bins.
-  (4) `C4.__call__` on a rotating-gradient waveform and on an OGSE row now evaluates that same exponent and the
-  b-tensor's own axial term, so the direct call and the harmonic kernel are one number for every axis (the rotating
-  branch had used the fast radial exponent and a rank-one axial term: 0.224 against 0.538 for a z fibre on a refocused
-  three-axis waveform). `signal_from_gamma_lm` remains the explicit fast-eigenmode form. The rotation test no longer
-  takes the first (possibly zero) sample as its reference direction.
-  `C4.signal_lm`, the direct C4 signal on OGSE and b-tensor schemes, and the dispersed signals of waveform-backed
-  schemes change accordingly: each changed parity case was checked against an exact reference computed apart from
-  both versions (dense held-bin double integral, sphere quadrature of the direct signal, or a brute-force orientation
-  average) and moves toward it (`tests/parity_analytic/record` re-baselined for those cases). The direct C4 signal of a
-  plain PGSE scheme (Van Gelderen) is unchanged.
+### Numbers that change without an error
 
-- **Tests now take the pulse timings from the scheme they fit.** Fourteen tests that built their reference, synthetic
-  data or hand-derived expected values from declared timing constants now read the stated (built) timings off the
-  scheme (`scheme.delta`, `scheme.Delta`, `scheme.TE`, `scheme.tau_perp`, `scheme.TM`), so the reference and the model
-  see the same pulse: `core/tests/test_longitudinal_relaxation.py::test_from_pgste_timing`;
-  `signal_models/tests/test_exchange_pgste_relaxation.py::test_pgste_default_te_encodes_both_lobes`,
-  `test_pgste_karger_matches_hand_ste_propagator`, `test_pgste_transverse_relaxation_gated_to_encoding`;
-  `signal_models/tests/test_filter_exchange.py::test_stick_zeppelin_karger_default_solver_reaches_the_global_minimum_on_multi_delta_pgse[5.0|20.0|40.0|77.0|150.0]`,
-  `test_stick_zeppelin_karger_fits_on_a_protocol_of_multi_delta_pgse_sequences`. The exception is
-  `optimizers/tests/test_exchange_fit_equivalence.py::test_levenberg_marquardt_equals_reference[sm_karger|sm_nexi|two_site]`
-  and `test_multistart_least_squares_equals_reference`: those four fit the frozen independent reference in
-  `optimizers/tests/fixtures/exchange_fit_reference.json` (unchanged, still frozen from the independent
-  implementation), whose data was synthesized on the declared timings (delta 0.009 s, Delta 0.02/0.029/0.039/0.049 s),
-  so they use the waveform-free scheme `acquisition_scheme_from_bvalues`, which states exactly those declared
-  timings; fitting that reference on a built-pulse scheme fails them.
+A scheme that stores a waveform holds the sampled gradient over time. This includes pulsed-gradient spin echo built with `AcquisitionScheme.from_pgse` and schemes for oscillating gradients or tensor-valued encoding. The scalar-timing builder `acquisition_scheme_from_bvalues` stores b-values, directions and timings without a waveform. The Watson changes in the first two rows apply to every scheme that stores a waveform, including ordinary PGSE.
 
-- **Pulsed-gradient signals now use the timings dmipy-replay 0.3.4 states: the built pulse.** dmipy-replay 0.3.4 states
-  every row's delta and Delta as the pulse it actually built (for example 11.937 / 31.982 ms for a declared 12 / 32 ms
-  pulse at the reader's step), with one value per declared pulse, b = 0 rows included, so shells keep their grouping and
-  order. Forwards that read delta or Delta (the restricted, time-dependent and exchange models, and the composites built
-  on them) move by up to 3.4e-3 in the signal; 126 parity outputs are re-baselined under the 0.3.4 stack, and every
-  shell table of the parity schemes is unchanged. dmipy-fit's own code is unchanged. Requires dmipy-replay >= 0.3.4,
-  which also fixes 0.3.2's NaN timings on b = 0 rows.
+| What you do | Direction and size in an example | Why the new value is right | To reproduce the old value |
+| --- | --- | --- | --- |
+| Simulate a Watson-dispersed Gaussian-phase cylinder (`C4`) on a scheme that stores a waveform | On `from_pgse` with 12/32 ms nominal pulse duration/separation and b = 1–2 × 10⁹ s/m², a 5 µm cylinder plus ball rose by 0.00025–0.00058 in one comparison. In a separate check at Watson concentration 0.1, with 80% cylinder (diffusivity 1.7 × 10⁻⁹ m²/s) and 20% ball (3 × 10⁻⁹ m²/s), the transverse signal at b = 2 × 10⁹ s/m² rose from 0.378687 to 0.379291. For a 5 µm cylinder at diffusivity 1.7 × 10⁻⁹ m²/s and Watson concentration 16 on trapezoidal oscillating gradients at 300 mT/m, the old signal was too low by about 0.019 for one lobe in 13 ms and 0.045 for four lobes in 29 ms. | The radial exponent integrates the held gradient at the cylinder's finite diffusion times. Independent quadrature over the fibre orientations gives 0.379291 for that transverse PGSE measurement. | No way back, keep 3.1.0. No argument restores the old values. |
+| Simulate a Watson-dispersed stick and zeppelin on a scheme that stores a waveform | On the same nominal 12/32 ms PGSE at b = 1–2 × 10⁹ s/m², the stick + zeppelin + ball example moved in both directions by up to 0.0000031, e.g. 0.23480589 → 0.23480894. In a separate check on the same timings and b-values at Watson concentration 0.1, an 80% dispersed stick–zeppelin mixture (60:40) with 20% ball rose from 0.288933 to 0.288958 along the mean axis at b = 2 × 10⁹ s/m². The axial diffusivity was 1.7 × 10⁻⁹ m²/s, the zeppelin radial diffusivity 0.5 × 10⁻⁹ m²/s and the ball diffusivity 3 × 10⁻⁹ m²/s. The shift is present even at harmonic order 8. | Direct quadrature over the Watson density gives 0.288958 for that axial PGSE measurement. The Watson coefficients are now integrated directly for numerical stability. | No way back, keep 3.1.0. No argument restores the old values. |
+| Evaluate undispersed `C4` on oscillating or rotating gradients, or use its `signal_lm` coefficients | For a 5 µm cylinder along z at diffusivity 1.7 × 10⁻⁹ m²/s, a refocused three-axis gradient lasting 40 ms with 0.2 ms steps and a 250 mT/m peak x gradient gave 0.799273 → 0.584155. With the one-lobe oscillating gradient in the first row and the cylinder transverse to the gradient, the signal rose from 0.800985 to 0.801010. Direct C4 on PGSE still uses the Van Gelderen solution. | The direct waveform call and harmonic kernel integrate the same held gradient. Axial diffusion uses the full b-tensor. | No way back for the default signal, keep 3.1.0. `signal_from_gamma_lm` still exposes the explicit fast-mode approximation. |
+| Read an existing pack with `MonteCarloReplay` at its default `estimator="auto"` | The signal change depends on the pack and encoding. For the same 96-walker pack of a 6 µm sphere (32 bands, intrinsic diffusivity 2 × 10⁻⁹ m²/s), a 10/30 ms PGSE at b = 2 × 10⁹ s/m² gave 0.975538 → 0.974036 with the new default. The `naive` result was 0.975538. The original sphere benchmark (1,500 walkers, 48 stored frequency bands, nine measurements, one CPU thread, median of five batches of 30 warmed calls) took 28.5 ms with `naive` and 86.9 ms with `auto`. | Replay uses the reader's rotational or axial averaging where the pack and encoding permit it. The rotational average removes pose dependence for eligible spheres. All stored bands are used and transverse surface relaxivity is passed through. The returned attenuation excludes RF-pathway amplitude and voxel dephasing, as for other fit compartments. | Pass `estimator="naive"` on the same pack and acquisition to use the previous compiled estimator. |
+| Select one echo on a sequence whose sampled time grid extends beyond it | For a CPMG train with three echoes 20 ms apart and b = 300 s/mm² over the train, 3.1.0 used b = 300 s/mm² and TE = 60 ms for the train. Selecting the first echo gives b ≈ 100 s/mm² and TE = 20 ms. | b-value, b-tensor, gradients and relaxation times describe the sequence through the selected echo. | Keep 3.1.0 to reproduce the whole-train values. |
+| Build a sequence with preparation time, including when you select one echo of a train | For a CPMG train with 2 ms of preparation and a selected first echo 20 ms after excitation, the excitation-time correction reduces TE from 22 ms in the earlier release candidate to 20 ms. The transverse time is 20 ms in that example. | Both times start at the centre of excitation, where the magnetisation becomes transverse. | No way back, keep 3.1.0. |
+| Upgrade dmipy-replay from 0.3.1–0.3.3 along with fit | A nominal 12/32 ms pulse measured 11.937/31.982 ms on one sampled grid. Restricted, time-dependent and exchange signals and their mixtures shifted by up to 0.0034. The largest shift in the parity record was 0.299138 → 0.302541 for the Gaussian-phase plane model (`P4`, `diameter=18e-6` m) at b = 2 × 10⁹ s/m², TE = 75 ms and a gradient normal to the planes. See the dmipy-replay changelog for the pulse-timing change. With replay 0.3.4 or later already installed, this timing correction is already present. | Pulse duration and separation describe the pulse actually built, including the timing reported on b = 0 rows. The shell grouping and order are preserved. | Keep the old stack to reproduce signals that used the nominal timings for built pulses. For a scalar-timing calculation with explicitly nominal timings, use `acquisition_scheme_from_bvalues`. |
+| Evaluate a scheme with NaN timings on b = 0 rows, as produced by dmipy-replay 0.3.2 | A NaN-contaminated forward now returns its physical b = 0 signal (attenuation 1 for the diffusion term) for the temporal zeppelin, C4, Kärger and NEXI, in NumPy and JAX and in mixtures. The nonzero-b calculation is preserved. | A measurement with no diffusion weighting needs no diffusion time. | No way back, keep 3.1.0 and the reader that supplied NaN timings to reproduce the old behavior. |
 
-- **A b = 0 measurement no longer reads its gradient timing.** A row with no diffusion weighting has no diffusion
-  time, so its signal is the model's b = 0 value whatever `delta` / `Delta` the acquisition states on that row. Before,
-  a reader that stated NaN timing on the b = 0 rows turned the signal of the whole scheme into NaN for the temporal
-  zeppelin (`G3TemporalZeppelin`), the Gaussian-phase cylinder (`C4`), the Kärger exchange models and NEXI, in NumPy
-  and in JAX, and every composite built on them. Those forwards now evaluate their b = 0 rows on a fixed stand-in timing;
-  every other output is unchanged, bit for bit.
+### Added
 
-### Breaking
+- Replay a phantom with an orientation distribution using `ModelSubstrate` for sticks, zeppelins, temporal zeppelins with PGSE timings and Gaussian-phase cylinders. It reports the highest angular polynomial degree needed for a bounded signal error, including for tensor-valued encoding. Compartments independent of orientation use degree zero. The short-pulse, long-time cylinder, the Callaghan cylinder away from resonances, and the matrix-method cylinder where the sign of the echo can be verified also supply bounds. Point poses and the dmipy-replay 0.3.4 interface remain supported.
+- Set `sh_tolerance` on `SD1WatsonDistributed` to bound the absolute attenuation error from truncating the spherical harmonic expansion (default `1e-4`). It selects the first order from 8, 12, …, 40 that meets the tolerance for every measurement. Use `signal_lm(scheme, l_max=...)` to request the coefficients through a particular order. A kernel that cannot set its order or supply the integrated squared signal, and the Bingham path, keep their fixed order.
+- Inspect `MonteCarloReplay.last_estimator` and `last_estimator_reason` to see how a pack was averaged, including when dmipy-replay 0.3.4 provides a plain walker mean. For an eligible cylinder with declared axial diffusivity the reader can average over its axis separately, or average over rotations about that axis for a precisely transverse gradient.
 
-- **A sequence with several readouts is refused** (`multi_echo_read`), `AcquisitionScheme.from_cpmg` with more than one
-  echo included: a scheme fits one value per measurement. Build one scheme per echo:
-  `[AcquisitionScheme(dataclasses.replace(seq, readout=(k,))) for k in seq.readout]`.
-- **A scheme describes its sequence up to the named echo.** Where the time grid runs past the echo, b-value, b-tensor,
-  gradient, TE and the other relaxation times are those at the echo; a gradient played later no longer counts. Example: a CPMG of three
-  echoes 20 ms apart with b = 300 s/mm² over the whole train, read at its first echo, is b = 100 s/mm² at TE = 20 ms;
-  it was b = 300 s/mm² at TE = 60 ms. A sequence that ends at its echo is unchanged.
-- Removed `CC2CappedCylinderStejskalTannerApproximation` and
-  `CC3CappedCylinderCallaghanApproximation`. The Stejskal–Tanner model could
-  return a signal of zero for a cylinder exactly at right angles to the
-  gradient. For a finite cylinder, use a simulated substrate.
+### Fixed
+
+- Evaluate Gaussian-phase cylinders on gradients that begin at rest. The rotation check uses a nonzero sample as its reference direction.
+- Read the manifest and lazily loaded packs of a replay family from the same Hub commit, so updating a branch during a fit cannot mix revisions.
+
+### Internal
+
+- Fourteen timing tests now use the acquisition's stated timings. The frozen exchange-fit reference still uses a waveform-free scheme with its original timings.
+- Updated the parity records for the built-pulse timings and Watson and cylinder signals, checked against independent orientation averages and gradient integrals for the changed waveform cases.
+- The citation audit reads simulator constants through the public resolver.
+- Wheels contain the library and runtime data. The test suite and fixtures are available from the source checkout.
 
 ## 3.1.0 - 2026-12-07
 
