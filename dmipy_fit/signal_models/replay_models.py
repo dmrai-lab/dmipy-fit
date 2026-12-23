@@ -139,7 +139,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
                                                "and left out by all; the compiled substrate mean")
         return sequence, orientation, None
 
-    def _reader_replay(self, scheme, orientation, rho):
+    def _reader_replay(self, scheme, orientation, rho, with_standard_error=False):
         from dmipy_replay.acquisition.epg import pathway_weight
         from dmipy_replay.spec.tissue import Tissue
 
@@ -149,6 +149,11 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         amplitude = np.empty(len(signal))
         for sequence, rows in zip(scheme.protocol, scheme.protocol.rows):
             amplitude[rows] = pathway_weight(sequence)
+        if with_standard_error:
+            se = getattr(signal, "se", None)
+            if se is None:
+                raise ValueError("walk standard error is unavailable from the reader's replay estimator")
+            return np.asarray(signal) / amplitude, np.asarray(se) / np.abs(amplitude)
         signal = np.asarray(signal) / amplitude
         if name is None:
             return signal, "naive", "the installed dmipy-replay has no symmetry estimator; its plain walker mean"
@@ -170,7 +175,7 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         _, name, reason = self._reader_replay(acquisition_scheme, orientation, rho)
         return name, reason
 
-    def _compiled_signal(self, scheme, orientation, rho, gate):
+    def _compiled_signal(self, scheme, orientation, rho, gate, with_standard_error=False):
         gradient, dt = scheme.waveform_on_shared_grid()
         G_stored = np.asarray(gradient, np.float64) @ self.pack.pose_rotation(orientation)
         pk = self._coefficients()
@@ -185,9 +190,17 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         elif np.size(gate) != G_stored.shape[1]:
             raise ValueError(f"coherence_gate must give {G_stored.shape[1]} samples through the readout "
                              f"on the scheme's shared grid, got {np.size(gate)}")
-        return pk.signal(pk.compile(G_stored, dt), rho_over_D=rho_over_D, gate=gate, dt_gate=dt, complex_signal=False)
+        return pk.signal(pk.compile(G_stored, dt), rho_over_D=rho_over_D, gate=gate, dt_gate=dt,
+                         complex_signal=False, with_standard_error=with_standard_error)
 
     def __call__(self, acquisition_scheme, **kwargs):
+        return self._evaluate(acquisition_scheme, kwargs)
+
+    def signal_with_standard_error(self, acquisition_scheme, **kwargs):
+        """Return attenuation and the estimator's per-measurement walk standard error."""
+        return self._evaluate(acquisition_scheme, kwargs, with_standard_error=True)
+
+    def _evaluate(self, acquisition_scheme, kwargs, with_standard_error=False):
         from ..data.mc_replay import surface_relaxivity_of
 
         mu = kwargs.get("mu", self.mu)
@@ -195,9 +208,14 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
         gate = kwargs.get("coherence_gate")
         sequence, orientation, reason = self._read_options(acquisition_scheme, mu, gate)
         if reason is None:
+            if with_standard_error:
+                return self._reader_replay(acquisition_scheme, orientation, rho, with_standard_error=True)
             signal, name, reason = self._reader_replay(acquisition_scheme, orientation, rho)
         else:
-            signal = self._compiled_signal(acquisition_scheme, orientation, rho, gate)
+            signal = self._compiled_signal(acquisition_scheme, orientation, rho, gate,
+                                           with_standard_error=with_standard_error)
+            if with_standard_error:
+                return signal
             name = "naive"
         self.last_estimator, self.last_estimator_reason = name, reason
         return np.asarray(signal)

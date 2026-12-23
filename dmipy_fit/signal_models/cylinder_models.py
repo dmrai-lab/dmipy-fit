@@ -1255,6 +1255,13 @@ class C6MonteCarloReplayCylinder(ModelProperties, AnisotropicSignalModelProperti
         self.dataset_dir = dataset_dir
 
     def __call__(self, acquisition_scheme, **kwargs):
+        return self._replay(acquisition_scheme, False, kwargs)
+
+    def signal_with_standard_error(self, acquisition_scheme, **kwargs):
+        """Return attenuation and the replay family's per-measurement uncertainty."""
+        return self._replay(acquisition_scheme, True, kwargs)
+
+    def _replay(self, acquisition_scheme, with_standard_error, kwargs):
         from ..data.mc_replay import (load_replay_family, orient_to_z, surface_relaxivity_of)
         diameter = kwargs.get('diameter', self.diameter)
         mu = kwargs.get('mu', self.mu)
@@ -1271,4 +1278,6 @@ class C6MonteCarloReplayCylinder(ModelProperties, AnisotropicSignalModelProperti
         R = orient_to_z(utils.unitsphere2cart_1d(np.asarray(mu, float)))
         G_rot = G_pack @ R.T                                        # lab → canonical (axis = z)
         rho_over_D = (rho / fam.diffusivity) if rho else 0.0        # exact surface replay knob
-        return fam.replay_interpolated_raw(G_rot, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi)
+        return fam.replay_interpolated_raw(
+            G_rot, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi,
+            with_standard_error=with_standard_error)
