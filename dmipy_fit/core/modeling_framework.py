@@ -8,7 +8,7 @@ from ..utils.sh_basis import optional_module
 
 from .fitted_modeling_framework import FittedMultiCompartmentModel
 from ..optimizers.brute2fine import (
-    GlobalBruteOptimizer, Brute2FineOptimizer)
+    GlobalBruteOptimizer, Brute2FineOptimizer, warn_if_parameters_on_bounds)
 from ..optimizers.mix import MixOptimizer
 from ..optimizers.multi_tissue_volume_fraction import (
     MultiTissueVolumeFractionOptimizer)
@@ -451,7 +451,7 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
                 voxel_x0_vector = x0_[pos]
                 if solver == 'brute2fine':
                     if global_brute.global_optimization_grid is True:
-                        voxel_x0_vector = global_brute(voxel_E)
+                        voxel_x0_vector = global_brute.refinement_starts(voxel_E)
                 all_args.append((voxel_E, voxel_x0_vector))
 
             if use_parallel_processing:
@@ -480,6 +480,9 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             # Scatter sigma into a spatial array matching x0_ spatial shape
             fitted_sigma = np.zeros(x0_.shape[:-1], dtype=float)
             fitted_sigma[mask_pos] = sigma_lin
+
+        if solver == 'brute2fine':
+            warn_if_parameters_on_bounds(self, fitted_parameters_lin)
 
         fitted_parameters = np.zeros_like(x0_, dtype=float)
         fitted_parameters[mask_pos] = (
