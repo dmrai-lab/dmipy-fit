@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Add AMICO dictionary fitting with ActiveAx and NODDI presets and weighted parameter maps. See [the AMICO guide](docs/amico.md).
+- Add AMICO dictionary fitting with ActiveAx and NODDI presets and weighted parameter maps. [The AMICO guide](docs/amico.md) reports noiseless ActiveAx diameter bias with and without ridge regularization.
 
 ### Upgrading from 3.1.0
 
