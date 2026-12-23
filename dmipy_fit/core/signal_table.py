@@ -95,14 +95,18 @@ class TabulatedCompartment(ModelProperties):
         if scheme is not self._scheme:
             raise ValueError("acquisition_scheme differs from the scheme used to tabulate this compartment")
 
+    def check_fixed_parameters(self, parameters, prefix=""):
+        """Check any explicitly supplied fixed value under its compartment prefix."""
+        for name, fixed_value in self._fixed.items():
+            qualified = prefix + name
+            if qualified in parameters and not np.array_equal(parameters[qualified], fixed_value):
+                raise ValueError(f"{qualified} differs from its fixed tabulation value")
+
     def _coordinates(self, scheme, parameters):
         self.check_acquisition(scheme)
-        for name, value in parameters.items():
-            if name in self._fixed:
-                if not np.array_equal(value, self._fixed[name]):
-                    raise ValueError(f"{name} differs from its fixed tabulation value")
-            elif name not in self._parameter_ranges:
-                raise ValueError(f"Unknown tabulation parameter {name}")
+        self.check_fixed_parameters(parameters)
+        for name in parameters.keys() - self._fixed.keys() - self._parameter_ranges.keys():
+            raise ValueError(f"Unknown tabulation parameter {name}")
 
         def checked(name, bounds):
             lo, hi = bounds

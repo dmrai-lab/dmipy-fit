@@ -260,6 +260,7 @@ class Brute2FineOptimizer:
         self.model = model
         self.acquisition_scheme = acquisition_scheme
         self.Ns = Ns
+        self._uses_table = bool(getattr(model, 'tabulation_errors', None))
         if model.N_models > 1 and model.volume_fractions_fixed:
             self.obj_func = self.objective_function_vf_fixed
         else:
@@ -342,7 +343,7 @@ class Brute2FineOptimizer:
             return np.asarray(x0, dtype=float)
         eps = np.finfo(float).eps
 
-        if getattr(self.model, 'tabulation_errors', None):
+        if self._uses_table:
             def relative_value_and_gradient(x, *args):
                 value, gradient = self._tabulated_objective(x, bounds, *args)
                 return value / f0, gradient / f0

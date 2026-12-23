@@ -106,6 +106,10 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             self.parameter_links = []
 
         self._prepare_parameters()
+        self._tabulated_compartments = {
+            name: model for name, model in zip(self.model_names, self.models)
+            if isinstance(model, TabulatedCompartment)
+        }
         self._prepare_partial_volumes()
         self._prepare_global_parameters(eta=eta, S0_global=S0_global)
         self._prepare_parameter_links()
@@ -170,8 +174,11 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
     @property
     def tabulation_errors(self):
         """Maximum measured attenuation errors, by compartment prefix."""
-        return {name.rstrip('_'): model.max_error for name, model in zip(self.model_names, self.models)
-                if isinstance(model, TabulatedCompartment)}
+        return {name.rstrip('_'): model.max_error for name, model in self._tabulated_compartments.items()}
+
+    def _check_fixed_tabulation_parameters(self, parameters):
+        for prefix, compartment in self._tabulated_compartments.items():
+            compartment.check_fixed_parameters(parameters, prefix)
 
     def tabulated_signal_derivatives(self, acquisition_scheme, parameters, *, fixed_fractions):
         """SI derivatives where the table parameter enters the mixture directly.
@@ -285,11 +292,10 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
             Can be used to recover parameters themselves or other useful
             functions.
         """
-        for compartment in self.models:
-            if isinstance(compartment, TabulatedCompartment):
-                compartment.check_acquisition(acquisition_scheme)
-                if solver == 'jax':
-                    raise ValueError("solver='jax' cannot evaluate a tabulated compartment; use a NumPy solver")
+        if self._tabulated_compartments and solver == 'jax':
+            raise ValueError("solver='jax' cannot evaluate a tabulated compartment; use a NumPy solver")
+        for compartment in self._tabulated_compartments.values():
+            compartment.check_acquisition(acquisition_scheme)
         self._check_tissue_model_acquisition_scheme(acquisition_scheme)
         self._check_model_params_with_acquisition_params(acquisition_scheme)
         self._check_acquisition_scheme_has_b0s(acquisition_scheme)
@@ -594,6 +600,7 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
         if isinstance(parameters_array_or_dict, np.ndarray):
             x0 = parameters_array_or_dict
         elif isinstance(parameters_array_or_dict, dict):
+            self._check_fixed_tabulation_parameters(parameters_array_or_dict)
             x0 = self.parameters_to_parameter_vector(
                 **parameters_array_or_dict)
 
@@ -643,6 +650,7 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
         kwargs: keyword arguments to the model parameter values,
             Is internally given as **parameter_dictionary.
         """
+        self._check_fixed_tabulation_parameters(kwargs)
         if quantity == "signal" or quantity == "FOD":
             values = 0
         elif quantity == "stochastic cost function":
