@@ -31,6 +31,8 @@ fit = ball_stick.fit(scheme, data, solver="jax")     # whole slice on GPU
 intra_fraction = fit.fitted_parameters["partial_volume_1"]
 ```
 
+For nonnegative dictionary fits, see the [AMICO guide](docs/amico.md).
+
 For repeated CPU fits on the same acquisition, build a compartment table once.
 The axis bounds and fixed parameters are in SI units.
 
@@ -51,6 +53,12 @@ print(fit.tabulation_errors)
 The table uses the original acquisition object. The reported error is the
 largest difference from the direct compartment signal at the checked points
 between nodes, over all measurements.
+
+Computing the slow responses once for a fixed acquisition is the idea behind AMICO
+([Daducci et al. 2015](https://doi.org/10.1016/j.neuroimage.2014.10.026)). AMICO goes
+further: it writes the signal as a weighted sum of many precomputed responses and solves
+a convex problem for the weights. The table here changes only the cost of the forward
+model. The size itself is still fitted, by the same nonlinear solver as without a table.
 
 ## The signal model
 

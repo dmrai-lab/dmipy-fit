@@ -1,4 +1,15 @@
-"""Measured-error interpolation of a compartment on one fixed acquisition."""
+"""Measured-error interpolation of a compartment on one fixed acquisition.
+
+Computing slow responses once per acquisition follows AMICO [1]_, which solves a convex
+problem for the weights of many such responses. Here the tabulated parameter itself is
+fitted, by the nonlinear solver used without a table.
+
+References
+----------
+.. [1] Daducci, A., et al. "Accelerated Microstructure Imaging via Convex Optimization
+       (AMICO) from diffusion MRI data." NeuroImage 105 (2015): 32-44.
+       https://doi.org/10.1016/j.neuroimage.2014.10.026
+"""
 
 from itertools import product
 
