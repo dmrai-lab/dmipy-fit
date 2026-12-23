@@ -5,9 +5,6 @@ import pytest
 
 from dmipy_fit.core.constants import DIFFUSIVITY_SCALING
 from dmipy_fit.phantom import ModelSubstrate, analytic_substrate
-from dmipy_fit.signal_models.capped_cylinder_models import (
-    CC2CappedCylinderStejskalTannerApproximation, CC3CappedCylinderCallaghanApproximation,
-)
 from dmipy_fit.signal_models.cylinder_models import (
     C1Stick, C2CylinderStejskalTannerApproximation, C3CylinderCallaghanApproximation,
     C4CylinderGaussianPhaseApproximation, C5CylinderMatrixMethod, C6MonteCarloReplayCylinder,
@@ -89,6 +86,11 @@ def test_round_trip_and_refusal_without_dmipy_fit(tmp_path):
     out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "models.rph")], capture_output=True, text=True,
                          env={**os.environ, "JAX_PLATFORMS": "cpu"})
     assert "REFUSED" in out.stdout and "'dmipy_fit'" in out.stdout, out.stdout + out.stderr
+
+
+def test_unknown_substrate_model_is_refused_by_name():
+    with pytest.raises(ValueError, match="defines no compartment model named 'UnknownModel'"):
+        analytic_substrate({"model": "dmipy_fit:UnknownModel"})
 
 
 def test_a_model_is_full_tier_with_zeros():
@@ -339,24 +341,6 @@ def test_uncertifiable_cylinder_bands_name_the_forward_limitation():
     seq = sequences.pgse([[0., 0., 1.]], .005, .015, bvalues=[40e9], TE=.025, slew_rate=np.inf)
     with pytest.raises(ValueError, match="Callaghan resonance"):
         _restricted_form("C3", 1.7e-9, 5e-6).angular_band(seq)
-    capped = ModelSubstrate(CC2CappedCylinderStejskalTannerApproximation(),
-                            m0=1., diameter=2e-6, length=2e-6, lambda_par=1.7e-9)
-    with pytest.raises(ValueError, match="CC2CappedCylinderStejskalTannerApproximation.*1 - cos"):
-        capped.angular_band(seq)
-    # For x encoding, theta=0 is exactly transverse. An arbitrarily small
-    # nonzero theta makes the slab evaluate its cancellation-prone formula.
-    x_seq = sequences.pgse([[1., 0., 0.]], .005, .015, bvalues=[1e9], TE=.025, slew_rate=np.inf)
-    assert capped.response(x_seq)[0] > .9
-    assert capped.response(x_seq, so3.rotation_of([1e-10, 1e-4, 1.]))[0] == 0.
-    # Here the slab's ground-mode denominator underflows, so its update
-    # is dropped even though the entire q interval is below the first pole.
-    callaghan = ModelSubstrate(CC3CappedCylinderCallaghanApproximation(),
-                               m0=1., diameter=1e-6, length=1e-6, lambda_par=1.7e-9)
-    y_seq = sequences.pgse([[0., 1., 0.]], .005, .015, bvalues=[1e9], TE=.025, slew_rate=np.inf)
-    with pytest.raises(ValueError, match="CC3CappedCylinderCallaghanApproximation.*ground mode"):
-        callaghan.angular_band(y_seq)
-    assert callaghan.response(y_seq, so3.rotation_of([1., 0., 0.]))[0].real > .9
-    assert abs(callaghan.response(y_seq, so3.rotation_of([1., 1e-100, 0.]))[0]) < 1e-12
 
 
 def test_matrix_band_follows_the_projected_waveform_and_certifies_the_split():

@@ -15,9 +15,8 @@
   compartments declare degree zero. The short-pulse long-time cylinder, the
   Callaghan cylinder with clearance from its removable poles, and the
   matrix-method cylinder when the projected echo's sign can be certified use
-  even Chebyshev bounds. Both capped cylinders are refused because their
-  slab factors can lose attenuation near transverse alignment. Pack-backed
-  models direct dispersed replay to the pack itself.
+  even Chebyshev bounds. Pack-backed models direct dispersed replay to the
+  pack itself.
   Point poses and the dmipy-replay 0.3.4 interface remain supported.
 
 - **`MonteCarloReplay(estimator="auto")` uses dmipy-replay's own estimator and kernels.** The
@@ -94,6 +93,13 @@
   zeppelin (`G3TemporalZeppelin`), the Gaussian-phase cylinder (`C4`), the Kärger exchange models and NEXI, in NumPy
   and in JAX, and every composite built on them. Those forwards now evaluate their b = 0 rows on a fixed stand-in timing;
   every other output is unchanged, bit for bit.
+
+### Breaking
+
+- Removed `CC2CappedCylinderStejskalTannerApproximation` and
+  `CC3CappedCylinderCallaghanApproximation`. The Stejskal–Tanner model could
+  return a signal of zero for a cylinder exactly at right angles to the
+  gradient. For a finite cylinder, use a simulated substrate.
 
 ## 3.1.0 - 2026-12-07
 

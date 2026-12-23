@@ -244,8 +244,6 @@ def _params(kind):
                 "C": dict(mu=mu["C"], lambda_par=1.0e-9, diameter=9e-6)}
     if kind in ("sphere", "plane"):
         return {"A": dict(diameter=10e-6), "B": dict(diameter=3e-6), "C": dict(diameter=18e-6)}
-    if kind == "capped":
-        return {"A": dict(mu=mu["A"], diameter=4e-6, length=20e-6), "B": dict(mu=mu["B"], diameter=1e-6, length=8e-6)}
     raise KeyError(kind)
 
 
@@ -284,10 +282,6 @@ NUMPY_MODELS = [
     ("P3", SM + "plane_models.P3PlaneCallaghanApproximation", {}, "plane", ["pgse", "legacy", "pgse2"]),
     ("P4", SM + "plane_models.P4PlaneGaussianPhaseApproximation", {}, "plane", ["pgse", "legacy", "pgse2"]),
     ("P5", SM + "plane_models.P5PlaneMatrixMethod", {}, "plane", ["pgse", "legacy", "ogse"]),
-    ("CC2", SM + "capped_cylinder_models.CC2CappedCylinderStejskalTannerApproximation", {}, "capped",
-     ["pgse", "legacy"]),
-    ("CC3", SM + "capped_cylinder_models.CC3CappedCylinderCallaghanApproximation", {}, "capped",
-     ["pgse", "legacy", "pgse2"]),
 ]
 # the models of NUMPY_MODELS that need float64 on JAX (the Bessel / Van Gelderen sums overflow float32)
 FLOAT64_ONLY = {"C2", "C3", "C3x", "C4", "C4x"}

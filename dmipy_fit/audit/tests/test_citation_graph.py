@@ -13,9 +13,6 @@ from dmipy_fit.signal_models.sphere_models import (
 from dmipy_fit.signal_models.plane_models import (
     P2PlaneStejskalTannerApproximation,
     P3PlaneCallaghanApproximation)
-from dmipy_fit.signal_models.capped_cylinder_models import (
-    CC2CappedCylinderStejskalTannerApproximation,
-    CC3CappedCylinderCallaghanApproximation)
 from dmipy_fit.signal_models.tissue_response_models import (
     TR1IsotropicTissueResponseModel,
     TR2AnisotropicTissueResponseModel)
@@ -51,8 +48,6 @@ SIGNAL_MODEL_CLASSES = [
     S4SphereGaussianPhaseApproximation,
     P2PlaneStejskalTannerApproximation,
     P3PlaneCallaghanApproximation,
-    CC2CappedCylinderStejskalTannerApproximation,
-    CC3CappedCylinderCallaghanApproximation,
     TR1IsotropicTissueResponseModel,
     TR2AnisotropicTissueResponseModel,
 ]
@@ -212,16 +207,14 @@ def test_constraints_present():
     # ST models
     for cls in [C2CylinderStejskalTannerApproximation,
                 S2SphereStejskalTannerApproximation,
-                P2PlaneStejskalTannerApproximation,
-                CC2CappedCylinderStejskalTannerApproximation]:
+                P2PlaneStejskalTannerApproximation]:
         constraints = cls._validity_constraints
         ids = [c['id'] for c in constraints]
         assert 'SGP' in ids, "{} missing SGP constraint".format(cls.__name__)
 
     # Callaghan models have SGP but NOT long diffusion time
     for cls in [C3CylinderCallaghanApproximation,
-                P3PlaneCallaghanApproximation,
-                CC3CappedCylinderCallaghanApproximation]:
+                P3PlaneCallaghanApproximation]:
         constraints = cls._validity_constraints
         ids = [c['id'] for c in constraints]
         assert 'SGP' in ids, "{} missing SGP constraint".format(cls.__name__)
@@ -246,8 +239,6 @@ def test_constraints_present():
         S4SphereGaussianPhaseApproximation,
         P2PlaneStejskalTannerApproximation,
         P3PlaneCallaghanApproximation,
-        CC2CappedCylinderStejskalTannerApproximation,
-        CC3CappedCylinderCallaghanApproximation,
     ]
     for cls in restricted_classes:
         constraints = cls._validity_constraints
