@@ -72,8 +72,9 @@ def noddi_amico(*, intracellular_fractions, kappas, direction, support_threshold
     rows = tuple(product(fractions, kappas))
     # Eqs. (9)–(11), p. 35. The named forward fixes d_parallel and d_iso
     # to the paper's tissue and isotropic values.
+    isotropic_atom: dict[str, float] = {}
     grid = (tuple({"partial_volume_0": fraction, "SD1Watson_1_odi":
-                   2 / np.pi * np.arctan2(1, kappa)} for fraction, kappa in rows), ({},))
+                   2 / np.pi * np.arctan2(1, kappa)} for fraction, kappa in rows), (isotropic_atom,))
     atom_kappas = np.asarray([kappa for _, kappa in rows])
 
     def summarize(parameters, weights):

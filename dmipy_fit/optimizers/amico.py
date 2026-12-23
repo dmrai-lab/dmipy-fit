@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 from scipy.optimize import minimize, nnls
@@ -262,19 +262,24 @@ def fit_amico(model, scheme, data, s0, mask, config):
                        [len(block) for block in blocks])
     weights = np.full(mask.shape + (sparse.size,), np.nan)
     prediction = np.full(data.shape, np.nan)
-    direction_map = np.full(mask.shape + (2,), np.nan) if config.direction is not None else None
-    if config.direction == "dti" and len(signals):
+    voxel_groups: Iterable[tuple[Sequence[float] | np.ndarray | None, np.ndarray]]
+    if not len(signals):
+        directions = None
+        voxel_groups = []
+    elif isinstance(config.direction, str):
         directions = _principal_directions(scheme, signals)
-        direction_map[mask] = directions
         unique, groups = np.unique(directions, axis=0, return_inverse=True)
         order = np.argsort(groups, kind="stable")
         voxel_groups = zip(unique, np.split(order, np.flatnonzero(np.diff(groups[order])) + 1))
-    elif len(signals):
-        if direction_map is not None:
-            direction_map[mask] = config.direction
-        voxel_groups = [(config.direction, np.arange(len(signals)))]
     else:
-        voxel_groups = []
+        directions = config.direction
+        voxel_groups = [(directions, np.arange(len(signals)))]
+
+    direction_map = None
+    if config.direction is not None:
+        direction_map = np.full(mask.shape + (2,), np.nan)
+        if len(signals):
+            direction_map[mask] = directions
 
     indices = np.flatnonzero(mask)
     fitted_weights = np.empty((len(signals), sparse.size))

@@ -197,8 +197,8 @@ def test_diameter_bias_against_same_nonlinear_model(diameter_experiment):
     nonlinear_estimate = nonlinear.fitted_parameters[diameter]
     bias = nonlinear_estimate * 1e6 - truth
     print("\nNonlinear signed diameter error in µm. Rows are truth and error.")
-    for row in zip(truth, bias):
-        print(" ".join(f"{value:+.6f}" for value in row))
+    for diameter_um, error in zip(truth, bias):
+        print(f"{diameter_um:+.6f} {error:+.6f}")
     # The noiseless reference is continuous and locally identifiable. Bound
     # nonlinear recovery by 0.05 µm, well below either tested grid spacing.
     np.testing.assert_allclose(bias, 0, atol=0.05, rtol=0)
