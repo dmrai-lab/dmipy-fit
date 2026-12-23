@@ -578,6 +578,13 @@ class S6MonteCarloReplaySphere(ModelProperties, IsotropicSignalModelProperties):
         self.dataset_dir = dataset_dir
 
     def __call__(self, acquisition_scheme, **kwargs):
+        return self._replay(acquisition_scheme, False, kwargs)
+
+    def signal_with_standard_error(self, acquisition_scheme, **kwargs):
+        """Return attenuation and the replay family's per-measurement uncertainty."""
+        return self._replay(acquisition_scheme, True, kwargs)
+
+    def _replay(self, acquisition_scheme, with_standard_error, kwargs):
         from ..data.mc_replay import load_replay_family, surface_relaxivity_of
         diameter = kwargs.get('diameter', self.diameter)
         rho = surface_relaxivity_of(kwargs)
@@ -591,4 +598,6 @@ class S6MonteCarloReplaySphere(ModelProperties, IsotropicSignalModelProperties):
                                  allow_uncertified=self.allow_uncertified)
         G_pack = np.asarray(G, np.float64)                              # the scheme's own grid: compiled exactly per pack
         rho_over_D = (rho / fam.diffusivity) if rho else 0.0        # isotropic: no orientation rotation
-        return fam.replay_interpolated_raw(G_pack, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi)
+        return fam.replay_interpolated_raw(
+            G_pack, float(acquisition_scheme._dt), float(diameter), rho_over_D=rho_over_D, chi=chi,
+            with_standard_error=with_standard_error)

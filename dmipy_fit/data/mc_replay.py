@@ -120,11 +120,21 @@ class PackCoefficients:
         return sum(surface_logweight(a, rho_over_D, self.surface, gate, float(dt_gate), t0=t0)
                    for a, t0 in self.windows[:n])
 
-    def signal(self, W, *, rho_over_D=0.0, gate=None, dt_gate=None, complex_signal=True):
+    def signal(self, W, *, rho_over_D=0.0, gate=None, dt_gate=None, complex_signal=True, with_standard_error=False):
         """The replay of the compiled scheme ``W`` (:meth:`compile`): :func:`dmipy_replay.replay.replay.replay_coefficients`,
-        with the surface log-weight when ``rho_over_D`` is set (``gate`` on its grid ``dt_gate``)."""
+        with the surface log-weight when ``rho_over_D`` is set (``gate`` on its grid ``dt_gate``).
+        With ``with_standard_error``, also return the reader's complex-mean standard error."""
         slw = self.surface_logweight(rho_over_D, gate, dt_gate) if rho_over_D else None
-        return replay_coefficients(self.coefficients_for(W), self.w, W, surface_logw=slw, complex_signal=complex_signal)
+        coefficients = self.coefficients_for(W)
+        if with_standard_error:
+            from dmipy_replay.replay.orbit import walker_estimate
+
+            factors = np.exp(1j * (coefficients.reshape(len(self.w), -1) @ W))
+            weights = self.w if slw is None else self.w * np.exp(slw)
+            estimate = walker_estimate(self.w, weights, factors)
+            value = estimate.value if complex_signal else np.abs(estimate.value)
+            return value, estimate.se
+        return replay_coefficients(coefficients, self.w, W, surface_logw=slw, complex_signal=complex_signal)
 
 
 DEFAULT_REPO = "SubstrateCommons/canonical-pores"
@@ -293,14 +303,16 @@ class ReplayFamily:
     def diameter_range(self):
         return float(self.diameters[0]), float(self.diameters[-1])
 
-    def replay_interpolated_raw(self, G, dt_in, diameter, *, rho_over_D=0.0, chi=None):
+    def replay_interpolated_raw(self, G, dt_in, diameter, *, rho_over_D=0.0, chi=None, with_standard_error=False):
         """Replay a waveform given on ITS OWN grid ``(G, dt_in)``, compiled PER PACK onto the pack's bands (no
         resampling: an edge anywhere carries exactly its b), against the two packs bracketing ``diameter``, the
         complex signal interpolated linearly. Orientation must already be applied to ``G``. ``rho_over_D``
         activates the exact surface-relaxivity replay; ``chi`` is the coherence gate on the acquisition's own grid
         (``(n_wf,)``, its last sample the readout) and defaults to 1 over the acquisition, so contact after the
         echo is not counted whatever the pack's length (a pack is walked longer than any one acquisition).
-        Returns magnitude.
+        Returns magnitude. If requested, also return the complex-mean standard
+        error at a pack diameter. Between packs, the weighted sum of their
+        errors bounds the standard error when their covariance is unknown.
         """
         G = np.asarray(G, np.float64)
         d = float(np.clip(diameter, self.diameters[0], self.diameters[-1]))
@@ -310,16 +322,27 @@ class ReplayFamily:
         def one(idx):
             pk = self._pk[idx]
             Gk = G if self.axes is None else G[..., list(self.axes)]      # compile from exactly the stored components
-            return pk.signal(pk.compile(Gk, dt_in), rho_over_D=rho_over_D, gate=gate, dt_gate=dt_in)
+            return pk.signal(pk.compile(Gk, dt_in), rho_over_D=rho_over_D, gate=gate, dt_gate=dt_in,
+                             with_standard_error=with_standard_error)
         if j <= 0:
-            S = one(0)
+            result = one(0)
         elif j >= len(self.diameters):
-            S = one(len(self.diameters) - 1)
+            result = one(len(self.diameters) - 1)
         else:
             d_lo, d_hi = self.diameters[j - 1], self.diameters[j]
             f = (d - d_lo) / (d_hi - d_lo)
-            S = (1.0 - f) * one(j - 1) + f * one(j)
-        return np.abs(S)
+            lo, hi = one(j - 1), one(j)
+            if with_standard_error:
+                complex_lo, se_lo = lo
+                complex_hi, se_hi = hi
+                result = ((1.0 - f) * complex_lo + f * complex_hi,
+                          se_hi if f == 1.0 else (1.0 - f) * se_lo + f * se_hi)
+            else:
+                result = (1.0 - f) * lo + f * hi
+        if with_standard_error:
+            signal, se = result
+            return np.abs(signal), se
+        return np.abs(result)
 
 
 _ST_DTYPE = {"F64": "float64", "F32": "float32", "F16": "float16", "BF16": "float16",
