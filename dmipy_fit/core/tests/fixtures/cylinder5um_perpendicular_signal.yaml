@@ -1,0 +1,15 @@
+description: >-
+  Attenuation of a 5.0 um cylinder in a packed-cylinder Monte-Carlo simulation
+  with permeable walls, from a published simulation set, rounded to five
+  decimals. The analytical cylinder-plus-ball model does not hold exactly for
+  this signal, so its least-squares fit is not the simulated diameter; the file
+  is the regression input for the default solver's bound-slice refinement.
+acquisition:
+  family: pgse
+  delta_s: 0.0025
+  separations_s: [0.010, 0.015, 0.020, 0.030, 0.040, 0.050, 0.060, 0.080]
+  gradient_strengths_T_per_m: 16 steps from 0.0 to 1.2 in steps of 0.08
+  gradient_direction: [1.0, 0.0, 0.0], across the cylinder axis
+  layout: one row per separation, one column per gradient strength
+shape: [8, 16]
+sha256: 648529c2267300d1e14c70eeabf29f8b2af65fc6edb1e2492871d5c45cc96eac
