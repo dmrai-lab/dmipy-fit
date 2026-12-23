@@ -47,8 +47,8 @@ class MonteCarloReplay(ModelProperties, AnisotropicSignalModelProperties):
 
     ``estimator="naive"`` takes the fast compiled walker mean, with no voxel or dither correction, and an all-transverse gate unless
     overridden. :attr:`last_estimator` and :attr:`last_estimator_reason` describe
-    the completed read, with a tuple of estimator names for multi-sequence
-    reader results that report them. :meth:`resolve_estimator` reports the same choice without
+    the completed read, including the reader's tuple of names for sequences
+    or rows that use different estimators. :meth:`resolve_estimator` reports the same choice without
     changing those attributes. An older reader such as dmipy-replay 0.3.4
     reports ``"naive"`` because it has no automatic symmetry estimator.
 
