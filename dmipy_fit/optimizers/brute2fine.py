@@ -489,7 +489,7 @@ class Brute2FineOptimizer:
             bounds_brute = bounds_brute[:-1]
             bounds_fine = bounds_fine[:-1]
             x0_vector = x0_vector[:-1]
-            fit_args = (data,)
+            fit_args: tuple = (data,)
         elif self.model.N_models > 1 and self.model.volume_fractions_fixed:
             # separate nonlinear and linear parameters
             vfs = x0_vector[-self.model.N_models:]
