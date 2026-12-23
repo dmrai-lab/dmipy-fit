@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Echo times of a sequence with preparation time.** `AcquisitionScheme` counts the echo time and the transverse time
+  from the centre of the excitation, also when one echo of a train is selected. Before, a sequence built with
+  `SequenceTiming(t_prep=...)` had its preparation counted in. A sequence without preparation gives the same values.
+
 - Replay families resolve their manifest and lazy pack reads at the same Hub
   commit. Simulator constants in the citation audit use the public resolver.
 
