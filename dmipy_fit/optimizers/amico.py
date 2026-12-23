@@ -67,6 +67,34 @@ class AMICOConfig:
         object.__setattr__(self, "l1_compartments", selected)
 
 
+@dataclass(frozen=True)
+class FittedAMICO:
+    """AMICO weights, weighted parameter maps, and the settings used to fit.
+
+    Weights follow the compartment blocks and rows of config.grid. The last
+    axis indexes atoms. fitted_parameters uses model parameter names and SI
+    units. Absent compartment means and masked voxels are NaN.
+    """
+
+    weights: np.ndarray
+    fitted_parameters: dict
+    config: AMICOConfig
+    mask: np.ndarray
+    direction: np.ndarray | None
+    normalized_signal: np.ndarray
+    S0: np.ndarray
+
+    @property
+    def grid(self):
+        """Compartment grid in the same order as the coefficient axis."""
+        return self.config.grid
+
+    def predict(self):
+        """Reconstruct the original acquisition in data units from the grid weights."""
+        scale = self.S0[..., None] if self.S0.shape == self.mask.shape else self.S0
+        return self.normalized_signal * scale
+
+
 def _principal_directions(scheme, signals):
     """OLS log-signal tensor fit and principal eigenvectors (p. 36)."""
     if np.any(signals <= 0):
@@ -147,3 +175,123 @@ def _dictionary_solver(matrix, config, sparse):
         return weights
 
     return staged
+
+
+def _evaluate_dictionary(model, scheme, grid, direction):
+    columns = []
+    evaluated = []
+    for compartment, prefix, block, scale in zip(
+        model.models, model.model_names, grid, model.S0_responses
+    ):
+        for row in block:
+            parameters = dict(row)
+            for name in row:
+                if prefix + name not in model.parameter_names:
+                    raise ValueError(f"AMICO grid contains unknown or linked parameter {prefix + name}")
+            if direction is not None:
+                for name, kind in compartment.parameter_types.items():
+                    if kind == "orientation" and prefix + name in model.parameter_names:
+                        if name in parameters:
+                            raise ValueError(f"AMICO direction and grid both supply {prefix + name}")
+                        parameters[name] = direction
+            qualified = model.add_linked_parameters_to_parameters({
+                prefix + name: value for name, value in parameters.items()
+            })
+            for name in compartment.parameter_names:
+                qualified_name = prefix + name
+                if qualified_name not in qualified or not np.isfinite(qualified[qualified_name]).all():
+                    raise ValueError(f"AMICO grid requires finite {qualified_name}")
+                parameters[name] = qualified[qualified_name]
+            column = np.asarray(compartment(scheme, **parameters), dtype=float)
+            if column.shape != (scheme.number_of_measurements,) or not np.isfinite(column).all():
+                raise ValueError(f"AMICO compartment {prefix} must return finite per-measurement signals")
+            # Eqs. (2), (4), (11): preserve the physical response scale.
+            columns.append(scale * column)
+            evaluated.append({prefix + name: value for name, value in parameters.items()})
+    return np.column_stack(columns), evaluated
+
+
+def _weighted_means(weights, evaluated, model, grid):
+    maps = {}
+    start = 0
+    for index, block in enumerate(grid):
+        stop = start + len(block)
+        local_weights = weights[..., start:stop]
+        mass = local_weights.sum(axis=-1)
+        for name in evaluated[start]:
+            # Eqs. (7), (13), (14): normalize within the contributing block.
+            values = np.asarray([row[name] for row in evaluated[start:stop]])
+            flat = values.reshape((len(block), -1))
+            mean = np.divide(
+                local_weights @ flat, mass[..., None],
+                out=np.full(weights.shape[:-1] + (flat.shape[1],), np.nan),
+                where=mass[..., None] > 0,
+            )
+            maps[name] = mean.reshape(weights.shape[:-1] + values.shape[1:])
+        if model.partial_volume_names:
+            maps[model.partial_volume_names[index]] = mass
+        start = stop
+    return maps
+
+
+def fit_amico(model, scheme, data, s0, mask, config):
+    """Fit normalized data with the model's compartments on config.grid."""
+    if not isinstance(config, AMICOConfig):
+        raise ValueError("solver='amico' requires an AMICOConfig passed as amico")
+    if len(config.grid) != model.N_models:
+        raise ValueError("AMICO grid must have one block per model compartment")
+    if any(link[3] for link in model.parameter_links):
+        raise ValueError("AMICO requires independently evaluable blocks; put parameter links inside a compartment")
+    if {"eta", "S0_global"} & set(model.parameter_names):
+        raise ValueError("AMICO does not fit eta or S0_global")
+    if any(not model.parameter_optimization_flags[name] for name in model.parameter_names):
+        raise ValueError("AMICO requires fixed values in the grid or scalar model parameter links")
+    s0_masked = s0[mask]
+    if s0_masked.ndim == 1:
+        s0_masked = s0_masked[:, None]
+    if np.any(~np.isfinite(s0_masked) | (s0_masked <= 0)):
+        raise ValueError("AMICO requires a finite positive S0 for every fitted measurement")
+    signals = np.asarray(data[mask], dtype=float) / s0_masked
+    if not np.isfinite(signals).all():
+        raise ValueError("AMICO requires finite data in the fitted voxels")
+
+    blocks = config.grid
+    sparse = np.repeat([i in config.l1_compartments for i in range(len(blocks))],
+                       [len(block) for block in blocks])
+    weights = np.full(mask.shape + (sparse.size,), np.nan)
+    prediction = np.full(data.shape, np.nan)
+    direction_map = np.full(mask.shape + (2,), np.nan) if config.direction is not None else None
+    if config.direction == "dti" and len(signals):
+        directions = _principal_directions(scheme, signals)
+        direction_map[mask] = directions
+        unique, groups = np.unique(directions, axis=0, return_inverse=True)
+        order = np.argsort(groups, kind="stable")
+        voxel_groups = zip(unique, np.split(order, np.flatnonzero(np.diff(groups[order])) + 1))
+    elif len(signals):
+        if direction_map is not None:
+            direction_map[mask] = config.direction
+        voxel_groups = [(config.direction, np.arange(len(signals)))]
+    else:
+        voxel_groups = []
+
+    indices = np.flatnonzero(mask)
+    fitted_weights = np.empty((len(signals), sparse.size))
+    fitted_prediction = np.empty_like(signals)
+    parameters = {
+        name: np.full(mask.shape + ((size,) if size > 1 else ()), np.nan)
+        for name, size in model.parameter_cardinality.items()
+    }
+    for direction, voxels in voxel_groups:
+        dictionary, evaluated = _evaluate_dictionary(model, scheme, blocks, direction)
+        solve = _dictionary_solver(dictionary, config, sparse)
+        local = np.asarray([solve(signals[i]) for i in voxels]).reshape(-1, sparse.size)
+        fitted_weights[voxels] = local
+        fitted_prediction[voxels] = local @ dictionary.T
+        for name, values in _weighted_means(local, evaluated, model, blocks).items():
+            if name not in parameters:
+                parameters[name] = np.full(mask.shape + values.shape[1:], np.nan)
+            parameters[name][np.unravel_index(indices[voxels], mask.shape)] = values
+
+    weights[mask] = fitted_weights
+    prediction[mask] = fitted_prediction
+    return FittedAMICO(weights, parameters, config, mask, direction_map, prediction, s0)
