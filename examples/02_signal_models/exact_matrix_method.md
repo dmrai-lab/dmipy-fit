@@ -42,6 +42,9 @@ b = np.array([0.0, 5e8, 1e9, 2e9, 5e9, 1e10])          # s/m^2  (up to 10 000 s/
 directions = np.tile([0., 0., 1.], (len(b), 1))         # perpendicular to the cylinder axis (x)
 scheme = AcquisitionScheme.from_pgse(b, directions, delta=10e-3, Delta=40e-3)
 
+# Tissue: in vivo white matter at body temperature, whose intra-axonal diffusivity is
+# 1.7e-9 m^2/s. Ex vivo (fixed) tissue is lower, so state the value your tissue has —
+# the models take it as a required argument and assume nothing.
 mu, lam_par, diameter = [np.pi / 2, 0.0], 1.7e-9, 8e-6  # axis along x, 8 um cylinder
 matrix = C5CylinderMatrixMethod(
     diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=lam_par, diameter=diameter)(scheme)
@@ -74,12 +77,13 @@ directly, so they also handle OGSE and other fixed-direction waveforms — not j
 from dmipy_fit.signal_models.sphere_models import S5SphereMatrixMethod
 from dmipy_fit.signal_models.plane_models import P5PlaneMatrixMethod
 
-E_sphere = S5SphereMatrixMethod(diameter=10e-6)(scheme)
-E_plane  = P5PlaneMatrixMethod(diameter=10e-6)(scheme)     # gradient taken along the restricting axis
+E_sphere = S5SphereMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(scheme)
+E_plane  = P5PlaneMatrixMethod(diffusion_constant=1.7e-9, diameter=10e-6)(scheme)     # gradient taken along the restricting axis
 print("sphere E:", np.round(E_sphere, 4))
 print("plane  E:", np.round(E_plane, 4))
 # smaller pores are more restricted -> higher signal
-assert S5SphereMatrixMethod(diameter=4e-6)(scheme)[-1] > S5SphereMatrixMethod(diameter=12e-6)(scheme)[-1]
+assert (S5SphereMatrixMethod(diffusion_constant=1.7e-9, diameter=4e-6)(scheme)[-1]
+        > S5SphereMatrixMethod(diffusion_constant=1.7e-9, diameter=12e-6)(scheme)[-1])
 ```
 
 ## Accuracy knob and cost

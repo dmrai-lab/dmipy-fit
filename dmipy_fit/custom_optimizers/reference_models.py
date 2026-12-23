@@ -26,10 +26,10 @@ C1  noddi()                           9  ODF dispersion  Zhang et al. 2012, Neur
 C2  bingham_noddi()                   9  ODF dispersion  Tariq et al. 2016, NeuroImage 133
 C3  noddida()                         5  ODF dispersion  Jelescu et al. 2016, NMR Biomed 29
 C4  mcsmt()                           5  Spherical mean  Kaden et al. 2016, NeuroImage 139
-E1  charmed                          7  Cylinder        Assaf & Basser 2005, NeuroImage 27
-E2  axcaliber                        4  Cylinder diam   Assaf et al. 2008, MRM 59
-E3  active_ax                        5  Cylinder diam   Alexander et al. 2010, NeuroImage 52
-F1  verdict                          3  Soma/sphere     Panagiotaki et al. 2014, Cancer Res 74
+E1  charmed()                         7  Cylinder        Assaf & Basser 2005, NeuroImage 27
+E2  axcaliber()                       4  Cylinder diam   Assaf et al. 2008, MRM 59
+E3  active_ax()                       5  Cylinder diam   Alexander et al. 2010, NeuroImage 52
+F1  verdict()                         3  Soma/sphere     Panagiotaki et al. 2014, Cancer Res 74
 F2  sandi()                           4  Soma/neurite    Palombo et al. 2020, NeuroImage 215
 F3  impulsed()                        3  Soma/tumour     Xu et al. 2019, Magn Reson Med
 G1  nexi()                            1  Exchange/SM     Jelescu et al. 2022, NeuroImage 256
@@ -42,7 +42,7 @@ I1  mte_ball_stick()                  3  Relaxometry     Gong et al. 2020, Neuro
 I2  mte_noddi()                       9  Relaxometry     Gong et al. 2020, NeuroImage 217
 I3  mte_sandi()                       5  Relaxometry     ISMRM 2023 abstract #0766
 I4  wmti()                            5  Kurtosis-WM     Fieremans et al. 2011, NeuroImage 58
-I6  mte_impulsed                     3  Relaxometry     Jiang et al. 2025, MRM
+I6  mte_impulsed()                    3  Relaxometry     Jiang et al. 2025, MRM
 
 Total: 29 models, 8 categories
 

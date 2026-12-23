@@ -38,8 +38,10 @@ The axis bounds and fixed parameters are in SI units.
 from dmipy_fit.core.signal_table import tabulate_compartment
 from dmipy_fit.signal_models.cylinder_models import C5CylinderMatrixMethod
 
+# 1.7e-9 m^2/s is the intra-axonal diffusivity of in vivo white matter at body
+# temperature; ex vivo tissue is lower, so state the value your tissue has.
 cylinder = tabulate_compartment(
-    C5CylinderMatrixMethod(), scheme,
+    C5CylinderMatrixMethod(diffusion_perpendicular=1.7e-9), scheme,
     axes={"diameter": (1e-6, 11e-6)},
     fixed={"mu": [0., 0.], "lambda_par": 1.7e-9},
     max_error=1e-4,
