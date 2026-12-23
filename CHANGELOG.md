@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- Waveform fitting uses the named echo for diffusion encoding and relaxation.
-  Single-value schemes refuse sequences with several readouts. Build one
-  sequence per echo to fit an echo train.
 - Replay families resolve their manifest and lazy pack reads at the same Hub
   commit. Simulator constants in the citation audit use the public resolver.
 
@@ -96,6 +93,13 @@
 
 ### Breaking
 
+- **A sequence with several readouts is refused** (`multi_echo_read`), `AcquisitionScheme.from_cpmg` with more than one
+  echo included: a scheme fits one value per measurement. Build one scheme per echo:
+  `[AcquisitionScheme(dataclasses.replace(seq, readout=(k,))) for k in seq.readout]`.
+- **A scheme describes its sequence up to the named echo.** Where the time grid runs past the echo, b-value, b-tensor,
+  gradient, TE and the other relaxation times are those at the echo; a gradient played later no longer counts. Example: a CPMG of three
+  echoes 20 ms apart with b = 300 s/mm² over the whole train, read at its first echo, is b = 100 s/mm² at TE = 20 ms;
+  it was b = 300 s/mm² at TE = 60 ms. A sequence that ends at its echo is unchanged.
 - Removed `CC2CappedCylinderStejskalTannerApproximation` and
   `CC3CappedCylinderCallaghanApproximation`. The Stejskal–Tanner model could
   return a signal of zero for a cylinder exactly at right angles to the
