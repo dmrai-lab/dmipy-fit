@@ -90,6 +90,8 @@ Repository = "https://github.com/dmrai-lab/dmipy-fit"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["dmipy_fit*"]
+# The regression suite and its fixtures are run from a source checkout.
+exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
 dmipy_fit = [
