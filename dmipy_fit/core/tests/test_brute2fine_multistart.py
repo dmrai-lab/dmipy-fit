@@ -165,8 +165,9 @@ def test_bound_counts_check_scalars_and_skip_orientations():
         'C1Stick_1_lambda_par': 1, 'partial_volume_0': 1, 'partial_volume_1': 1}
 
 
-# A real signal whose model does not hold exactly: a 5.0 um cylinder of a
-# published packed-cylinder simulation with permeable walls, perpendicular
+# A real signal whose model does not hold exactly: a 5.0 um cylinder of the
+# packed-cylinder simulation with permeable walls of Zheng et al. (2026,
+# doi:10.1002/mrm.70378; source and license beside the file), perpendicular
 # PGSE (delta 2.5 ms, separations 10 to 80 ms in 8 rows, 16 strengths from 0
 # to 1.2 T/m, gradient across the axis), fitted with the exact cylinder as a
 # table over diameters 0.1 to 14 um plus a ball. The least-squares answer is
