@@ -28,7 +28,7 @@ Read the [dmipy-replay changelog](https://github.com/dmrai-lab/dmipy-replay/blob
 
 ### Numbers that change without an error
 
-A scheme that stores a waveform holds the sampled gradient over time. This includes pulsed-gradient spin echo built with `AcquisitionScheme.from_pgse` and schemes for oscillating gradients or tensor-valued encoding. The scalar-timing builder `acquisition_scheme_from_bvalues` stores b-values, directions and timings without a waveform. The Watson changes in the first two rows apply to every scheme that stores a waveform, including ordinary PGSE.
+A scheme that stores a waveform holds the sampled gradient over time. This includes pulsed-gradient spin echo built with `AcquisitionScheme.from_pgse` and schemes for oscillating gradients or tensor-valued encoding. The scalar-timing builder `acquisition_scheme_from_bvalues` stores b-values, directions and timings without a waveform. Both Watson changes in the table apply to every scheme that stores a waveform, including ordinary PGSE.
 
 | What you do | Direction and size in an example | Why the new value is right | To reproduce the old value |
 | --- | --- | --- | --- |

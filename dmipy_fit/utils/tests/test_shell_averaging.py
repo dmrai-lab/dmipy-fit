@@ -50,7 +50,7 @@ def _unit_rows(vectors):
 
 
 @lru_cache(maxsize=None)
-def _repulsion(n):
+def _repulsion(n, ftol=1e-12):
     """Minimize the Coulomb energy of directions and their antipodes."""
     rows, cols = np.triu_indices(n, 1)
 
@@ -71,7 +71,7 @@ def _repulsion(n):
         return value, ((gradient - radial) / lengths).ravel()
 
     start = _golden_spiral(n, half=True).ravel()
-    result = minimize(energy, start, jac=True, method="L-BFGS-B", options={"ftol": 1e-12})
+    result = minimize(energy, start, jac=True, method="L-BFGS-B", options={"ftol": ftol})
     assert result.success, result.message
     return _unit_rows(result.x.reshape(n, 3))
 
@@ -179,6 +179,30 @@ def test_repulsion_shell_after_volume_removal(removed):
     assert error <= np.max(abs(signal.mean(axis=0) - reference))
     assert 1 - 1e-12 <= factor <= 1.25
     print(f"{removed=} order={operator.order} error={error:.5g} noise factor={factor:.5g}")
+
+
+@pytest.mark.filterwarnings("ignore:Spherical mean reduced harmonic order")
+@pytest.mark.parametrize(("b", "n", "ftol", "order", "atol"), [
+    pytest.param(6e9, 30, 1e-12, 6, 0.01, id="30-at-b6000"),
+    pytest.param(3e9, 64, 1e-3, 8, 0.0005, id="64-at-b3000"),
+])
+def test_undersampled_repulsion_stick_mean(b, n, ftol, order, atol):
+    """Compare well-spread shells with the exact stick mean across fibre axes."""
+    # Include a well-spread set with a looser repulsion convergence criterion
+    # at b=3000 s/mm². A more converged 64-direction set can hide the old bias.
+    directions = _repulsion(n, ftol)
+    assert np.linalg.cond(real_sh_tournier(order, directions)) < 1.5
+    scheme = _scheme(b, directions)
+    signal, reference = _stick(b, 1.7e-9, directions, _golden_spiral(40))
+    averages = [
+        spherical_mean.estimate_spherical_mean_multi_shell(np.r_[1.0, column], scheme)[1]
+        for column in signal.T
+    ]
+    # The higher b and lower retained order leave a larger angular
+    # truncation error for the 30-direction shell.
+    error = np.max(np.abs(np.asarray(averages) - reference))
+    print(f"maximum absolute stick-mean error across 40 axes: {error:.6g}")
+    assert error <= atol
 
 
 @pytest.mark.parametrize("order", range(2, 15, 2))
