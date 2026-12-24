@@ -247,10 +247,12 @@ class PGSEAcquisitionScheme:
                     f"shell {index} (b={self.shell_bvalues[index]:g} s/m², "
                     f"{basis.shape[0]} directions): order {operator.order} used, "
                     f"order {requested} requested by b")
-        if reductions:
+        # Publish one result even if two threads first access the property together.
+        cached = self.__dict__.setdefault("shell_mean_operators", operators)
+        if cached is operators and reductions:
             warn("Spherical mean reduced harmonic order for " + "; ".join(reductions),
                  stacklevel=3)
-        return operators
+        return cached
 
     @property
     def shell_fingerprints(self):

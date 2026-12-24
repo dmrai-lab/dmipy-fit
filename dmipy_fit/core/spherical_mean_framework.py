@@ -25,12 +25,14 @@ numba, have_numba = optional_module("numba")
 __all__ = ['MultiCompartmentSphericalMeanModel', 'compute_sm_w_norms']
 
 
-def compute_sm_w_norms(acquisition_scheme):
+def compute_sm_w_norms(acquisition_scheme, sh_order=6):
     """Return the L2 norm of the averaging weights for each acquisition shell.
 
     Independent per-measurement noise of standard deviation sigma gives shell
     noise of standard deviation sigma times this norm. A b0 shell with N
-    measurements has uniform weights and norm 1/sqrt(N).
+    measurements has uniform weights and norm 1/sqrt(N). As before, the
+    acquisition determines the requested order and the optional ``sh_order``
+    has no effect.
     """
     operators = acquisition_scheme.shell_mean_operators
     w_norms = np.empty(acquisition_scheme.N_shells)

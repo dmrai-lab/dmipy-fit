@@ -63,11 +63,12 @@ def shell_mean_operator(sh_matrix):
     raise ValueError("A shell mean needs a nonzero constant spherical harmonic.")
 
 
-def estimate_spherical_mean_multi_shell(E_attenuation, acquisition_scheme):
+def estimate_spherical_mean_multi_shell(E_attenuation, acquisition_scheme, sh_order=6):
     """Return one angular mean per shell from a vector of measured attenuations.
 
     Average b0 measurements directly and use each diffusion shell's supported
-    even-harmonic order for angular integration.
+    even-harmonic order for angular integration. As before, the acquisition
+    determines the requested order and the optional ``sh_order`` has no effect.
     """
     operators = acquisition_scheme.shell_mean_operators
     E_mean = np.empty(acquisition_scheme.N_shells)

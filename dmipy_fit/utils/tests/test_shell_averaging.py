@@ -8,13 +8,15 @@ orientation-dependent error. Random directions use NumPy PCG64 seed 42.
 """
 
 from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
 from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation
-from scipy.special import erf
+from scipy.special import erf, eval_legendre
 
 from dmipy_fit.core.acquisition_scheme import (
     acquisition_scheme_from_bvalues, get_sh_order_from_bval,
@@ -23,7 +25,7 @@ from dmipy_fit.core.spherical_mean_framework import (
     MultiCompartmentSphericalMeanModel, compute_sm_w_norms,
 )
 from dmipy_fit.data.saved_acquisition_schemes import (
-    hcp_191841_acquisition_scheme, mgh_1010_acquisition_scheme,
+    DATA_PATH, hcp_191841_acquisition_scheme, mgh_1010_acquisition_scheme,
     wu_minn_hcp_acquisition_scheme,
 )
 from dmipy_fit.signal_models.cylinder_models import C1Stick
@@ -122,6 +124,9 @@ def test_full_spiral_stick_table(b, n, old_constant, old_stick, plain, exact):
     constant = spherical_mean.estimate_spherical_mean_shell(np.ones(n), directions, order)
     assert abs(constant - 1) <= 1e-12
     assert abs(average - reference) <= 0.007
+    print(f"{b=} {n=} constant={_old_mean(np.ones(n), basis):.6g}->{constant:.6g} "
+          f"stick={_old_mean(signal, basis):.6g}->{average:.6g} "
+          f"plain={signal.mean():.6g} exact={reference:.6g}")
     if n == 256:
         # The plain mean happens to be closer for this axis. Preserve the
         # well-conditioned original quadrature as required.
@@ -156,8 +161,10 @@ def test_direction_spread_table(b, n, directions_at):
         assert error <= 0.003
     factor = np.sqrt(n) * compute_sm_w_norms(scheme)[1]
     assert 1 - 1e-12 <= factor <= 1.25
-    print(f"{b=} {n=} old error={np.max(abs(old-reference)):.5g} "
-          f"new error={error:.5g} new noise factor={factor:.5g}")
+    old_factor = np.sqrt(n) * np.linalg.norm(np.linalg.pinv(scheme.shell_sh_matrices[1])[0])
+    old_factor /= 2 * np.sqrt(np.pi)
+    print(f"{b=} {n=} error={np.max(abs(old-reference)):.5g}->{error:.5g} "
+          f"noise={old_factor:.5g}->{factor:.5g}")
 
 
 @pytest.mark.parametrize("removed", [5, 15, 30])
@@ -230,16 +237,42 @@ def test_undersampled_shell_warns_once_and_preserves_kernel_order():
     assert rh_scheme.shell_sh_matrices[2].shape == (10, 120)
     stick = C1Stick(lambda_par=1.7e-9)
     kernel = stick.rotational_harmonics_representation(scheme)
-    np.testing.assert_array_equal(kernel[1], rh_scheme.inverse_rh_matrix[14] @
-                                  stick(rh_scheme, mu=[0, 0])[-10:])
+    nodes, weights = np.polynomial.legendre.leggauss(64)
+    expected = [
+        np.sqrt(np.pi * (2 * l + 1)) * (weights @ (np.exp(-6e9 * 1.7e-9 * nodes**2)
+                                                 * eval_legendre(l, nodes)))
+        for l in range(0, 15, 2)
+    ]
+    assert_allclose(kernel[1], expected, atol=1e-12, rtol=0)
 
 
-@pytest.mark.parametrize("load_scheme", [
-    wu_minn_hcp_acquisition_scheme, hcp_191841_acquisition_scheme,
-    pytest.param(lambda: hcp_191841_acquisition_scheme("7T"), id="hcp-7T"),
-    mgh_1010_acquisition_scheme,
-])
-def test_scanner_supported_shells_keep_the_same_bytes(load_scheme):
+def test_repeated_axis_only_integrates_degree_zero():
+    directions = np.tile([[1., 0., 0.], [-1., 0., 0.]], (16, 1))
+    scheme = _scheme(6e9, directions)
+    with pytest.warns(UserWarning, match=r"order 0 used, order 14 requested"):
+        operator = scheme.shell_mean_operators[1]
+    assert operator.order == 0
+    assert_allclose(operator.weights, 1 / len(directions), atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("load_scheme,paths,hashes", [
+    (wu_minn_hcp_acquisition_scheme,
+     ("gradient_tables/bvals_hcp_wu_minn.txt", "gradient_tables/bvecs_hcp_wu_minn.txt"),
+     ("175270e901b270179e9f915424e0dad2c6f9dec839f57b6f338b2ef94328465d",
+      "9c9e906ffcf1cf71d0d83ede7e57ce2b33bfe5a2ad2255667c59b91cc42a3234")),
+    (hcp_191841_acquisition_scheme, ("hcp_191841/bvals_3T", "hcp_191841/bvecs_3T"),
+     ("74be1d43c57f33d5750adc1a8c561c06de5af9f9741e53255510c7518533f917",
+      "ee3431a3bf3df0b4d87d05bc9040c463e7d395b11a39fc7caa902ab34e9703aa")),
+    pytest.param(
+        lambda: hcp_191841_acquisition_scheme("7T"), ("hcp_191841/bvals_7T", "hcp_191841/bvecs_7T"),
+        ("2d27c7f06d8963be4f16268f0d920fb2ec0b76d6aab70d0d468b21209b80d255",
+         "0472d603f16728d3f90775b1b5fc5cbc55ef202058d8bc230878a5f73a9982b1"), id="hcp-7T"),
+    (mgh_1010_acquisition_scheme, ("mgh_1010/bvals.txt", "mgh_1010/bvecs.txt"),
+     ("f090cad7b50886038886c31e47a935813d65c7c22971026dfe2ae873e5ee652e",
+      "b6ccb2eaae766d06291360ebe81291dfe3a4952c1512201b833212664179632a")),
+], ids=["wu-minn", "hcp-3T", "hcp-7T", "mgh"])
+def test_scanner_supported_shells_keep_the_same_bytes(load_scheme, paths, hashes):
+    assert tuple(sha256((Path(DATA_PATH) / path).read_bytes()).hexdigest() for path in paths) == hashes
     scheme = load_scheme()
     data = np.random.default_rng(73).random(scheme.number_of_measurements)
     averages = spherical_mean.estimate_spherical_mean_multi_shell(data, scheme)
@@ -257,7 +290,7 @@ def test_sparse_sphere_and_stick_fit():
     # Independent rotations make the remaining angular integration error vary
     # across shells. The measurements still share one fixed physical stick axis.
     b = np.arange(1, 61) * 1e9
-    rotations = Rotation.random(len(b), random_state=np.random.default_rng(0)).as_matrix()
+    rotations = Rotation.random(len(b), random_state=np.random.default_rng(2)).as_matrix()
     directions = (_repulsion(32) @ rotations).reshape(-1, 3)
     scheme = acquisition_scheme_from_bvalues(
         np.r_[0, np.repeat(b, 32)], np.vstack(([0, 0, 0], directions)),
@@ -268,9 +301,20 @@ def test_sparse_sphere_and_stick_fit():
     stick = C1Stick(mu=[0.7, 1.0], lambda_par=diffusivity)
     data = fraction * sphere(scheme) + (1 - fraction) * stick(scheme)
     model = MultiCompartmentSphericalMeanModel([sphere, stick])
+    diameter_name, diffusivity_name, sphere_name, stick_name = model.parameter_names
+    for name, start in zip(model.parameter_names, (7.5e-6, 1.9e-9, 0.06, 0.94)):
+        model.set_initial_guess_parameter(name, start)
+    # Check that the solver recovers the inputs from the exact per-shell signal.
+    exact = fraction * sphere.spherical_mean(scheme) + (1 - fraction) * stick.spherical_mean(scheme)
+    control = model.fit(scheme, exact[None]).fitted_parameters
+    for name, truth in zip(model.parameter_names, (diameter, diffusivity, fraction, 1 - fraction)):
+        assert_allclose(control[name], truth, rtol=1e-5, atol=0)
+
     fit = model.fit(scheme, data[None])
-    diameter_name, diffusivity_name, fraction_name, _ = model.parameter_names
     estimate = fit.fitted_parameters
-    assert_allclose(estimate[fraction_name], fraction, atol=0.01, rtol=0)
-    assert_allclose(estimate[diameter_name], diameter, rtol=0.15)
-    assert_allclose(estimate[diffusivity_name], diffusivity, rtol=0.03)
+    print(f"32-direction recovery: {estimate}")
+    # Finite angular sampling leaves truncation error in the high-b stick.
+    assert_allclose(estimate[sphere_name], fraction, atol=0.01, rtol=0)
+    assert_allclose(estimate[stick_name], 1 - fraction, atol=0.01, rtol=0)
+    assert_allclose(estimate[diameter_name], diameter, rtol=0.05, atol=0)
+    assert_allclose(estimate[diffusivity_name], diffusivity, rtol=0.03, atol=0)
