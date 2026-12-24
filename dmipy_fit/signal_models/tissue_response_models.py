@@ -57,8 +57,7 @@ def estimate_TR1_isotropic_tissue_response_model(acquisition_scheme, data):
 def estimate_TR2_anisotropic_tissue_response_model(
         acquisition_scheme, data, *, backend='torch'):
     """
-    Estimates TR2 anistropic TissueResponseModel describing the convolution
-    kernel of e.g. anistropic white matter from array of candidate voxels.
+    Estimates the anisotropic convolution kernel from candidate voxels.
 
     Each voxel's frame is its diffusion tensor's principal eigenvector (the
     tensor fitted on ``backend``, :func:`~dmipy_fit.utils.tensor_backend.tensor_fa_and_direction`);
@@ -66,6 +65,11 @@ def estimate_TR2_anisotropic_tissue_response_model(
     about that axis) are estimated per voxel and shell by least squares. Their
     average over the voxels, divided by the average b = 0 signal (the S0
     response), is the model's rotational-harmonics representation.
+
+    Each diffusion shell uses the even order supported by its angular
+    integration operator. Coefficients above that order are zero. A shell
+    that supports only the mean raises ValueError. Order two requires at least
+    six well-spread directions, counting antipodal pairs as one direction.
 
     Parameters
     ----------
@@ -86,6 +90,17 @@ def estimate_TR2_anisotropic_tissue_response_model(
         shells. Can be used as usual CompartmentModel.
     """
     _check_single_te(acquisition_scheme)
+    if not acquisition_scheme.N_dwi_shells:
+        raise ValueError("Anisotropic tissue response requires a diffusion shell.")
+    operators = acquisition_scheme.shell_mean_operators
+    for shell_index, operator in operators.items():
+        if operator.order == 0:
+            b = acquisition_scheme.shell_bvalues[shell_index]
+            raise ValueError(
+                f"Anisotropic tissue response for shell {shell_index} "
+                f"(b={b:g} s/m²) requires at least 6 well-spread directions "
+                "to support order 2. This shell supports order 0 only.")
+
     data = np.atleast_2d(np.asarray(data, float))
     _, v1 = tensor_fa_and_direction(acquisition_scheme, data, backend=backend, float64=True)
 
@@ -94,7 +109,9 @@ def estimate_TR2_anisotropic_tissue_response_model(
     S0_response = np.mean(data[:, acquisition_scheme.b0_mask])
     cos = np.clip(v1 @ acquisition_scheme.gradient_directions.T, -1., 1.)        # (N, N_meas)
     for j, shell_index in enumerate(acquisition_scheme.unique_dwi_indices):
-        shell_sh = acquisition_scheme.shell_sh_orders[shell_index]
+        # A rotation of the full SH basis followed by selection of m=0
+        # columns keeps the conditioning bound of the supported order.
+        shell_sh = operators[shell_index].order
         shell_mask = acquisition_scheme.shell_indices == shell_index
         theta = np.arccos(cos[:, shell_mask])                                     # (N, n_shell)
         B = real_sym_rh_basis(shell_sh, theta).reshape(theta.shape + (-1,))       # (N, n_shell, n_l)
