@@ -309,6 +309,18 @@ def test_ramped_pgse_shells_group_timing_roundoff():
     assert_array_equal(scheme.Delta, seq.encoding.Delta)
 
 
+@pytest.mark.parametrize("edge", [0.0, 0.5e-9])
+def test_timing_groups_do_not_depend_on_a_rounding_edge(edge):
+    """Timings 0.15 ns apart are one shell also where they straddle a half nanosecond; 30 ns apart they are two."""
+    from dmipy_fit.core.acquisition_scheme import _grouped_timings
+
+    centre = 0.0150 + edge
+    near = centre + np.array([0.07e-9, -0.08e-9, 0.0])
+    assert len(np.unique(_grouped_timings(near))) == 1
+    both = np.r_[near, near + 30e-9]
+    assert_array_equal(np.unique(_grouped_timings(both), return_inverse=True)[1], [0, 0, 0, 1, 1, 1])
+
+
 def test_dti_gradient_table_multi_delta_scheme():
     """A per-shell delta/Delta protocol is a valid tensor input: every measurement is in the table
     and the timings, not unique, are left off it; a single-timing scheme carries its timings."""

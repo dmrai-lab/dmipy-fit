@@ -39,6 +39,19 @@ def get_sh_order_from_bval(bval):
     return sh_orders[np.argmax(bvals > bval)]
 
 
+_TIMING_GAP = 1e-9  # s; pulse timings closer than this are one timing
+
+
+def _grouped_timings(values):
+    """Each timing replaced by the smallest of its group; a group ends where the next larger timing is `_TIMING_GAP` or more away.
+
+    Rounding to a grid would split equal timings that lie on two sides of a grid edge.
+    """
+    distinct, inverse = np.unique(values, return_inverse=True)
+    starts = np.r_[True, np.diff(distinct) >= _TIMING_GAP]
+    return distinct[starts][np.cumsum(starts) - 1][inverse]
+
+
 class PGSEAcquisitionScheme:
     """
     Class that calculates and contains all information needed to simulate and
@@ -84,8 +97,8 @@ class PGSEAcquisitionScheme:
         """Compute (or recompute) shell clustering and all derived properties.
 
         Groups measurements by (delta, Delta, TE, oscillation_frequency) and
-        then clusters b-values within each group. Pulse timings in the shell
-        key are resolved to 1 ns. Including
+        then clusters b-values within each group. Pulse timings less than
+        1 ns apart count as one timing in the shell key. Including
         oscillation_frequency ensures that PGSE and OGSE shells at the same
         b-value are never merged into one shell.
 
@@ -103,9 +116,9 @@ class PGSEAcquisitionScheme:
             # un-filtered None becomes a 0-d array and breaks the column_stack.
             osc_freq = getattr(self, 'oscillation_frequency', None)
             # Half-amplitude crossings measured on float32 gradient samples
-            # can differ by sub-ns rounding across directions. Quantize the
-            # shell key while keeping the delivered timings for signal models.
-            cols = [np.round(c, 9) for c in (self.delta, self.Delta) if c is not None]
+            # can differ by sub-ns rounding across directions. Group the key
+            # while keeping the delivered timings for signal models.
+            cols = [_grouped_timings(c) for c in (self.delta, self.Delta) if c is not None]
             cols.extend(c for c in (self.TE, osc_freq) if c is not None)
             if cols:
                 deltas = np.column_stack(cols)
