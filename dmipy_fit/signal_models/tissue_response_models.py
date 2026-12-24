@@ -8,42 +8,6 @@ from ..core.signal_model_properties import (
 from ..utils import utils
 
 
-MAX_ZONAL_CONDITION = 30.0
-"""Largest condition number of a shell's zonal fit, over the tested fibre directions, at which its order is used."""
-
-_N_FIBRE_DIRECTIONS = 2000
-
-
-def _fibre_directions():
-    """Directions spread evenly over a half sphere, on which a shell's zonal fit is tested."""
-    i = np.arange(_N_FIBRE_DIRECTIONS) + 0.5
-    z = 1 - i / _N_FIBRE_DIRECTIONS
-    phi = np.pi * (1 + np.sqrt(5)) * i
-    r = np.sqrt(1 - z**2)
-    return np.column_stack((r * np.cos(phi), r * np.sin(phi), z))
-
-
-def zonal_order(directions, requested):
-    """Highest even order up to ``requested`` that a shell determines for an axially symmetric signal.
-
-    The fit about one fibre direction has ``order / 2 + 1`` unknowns, far fewer than a full spherical
-    harmonics expansion. The order is used when the fit's condition number is at most
-    ``MAX_ZONAL_CONDITION`` for each of 2000 fibre directions spread over the half sphere, about 0.06 rad
-    apart, so it depends on the gradient directions alone and not on the data. A fibre direction at which
-    the fit is singular lies close enough to a tested one to exceed the limit there: three perpendicular
-    gradient directions, which make one angle with the space diagonal, reach 65. Order zero determines
-    only the mean.
-    """
-    cos = np.clip(_fibre_directions() @ np.asarray(directions, float).T, -1., 1.)
-    for order in range(int(requested), 0, -2):
-        if order // 2 + 1 > cos.shape[1]:
-            continue
-        basis = real_sym_rh_basis(order, np.arccos(cos)).reshape(cos.shape + (-1,))
-        if np.linalg.cond(basis).max() <= MAX_ZONAL_CONDITION:
-            return order
-    return 0
-
-
 def _check_single_te(acquisition_scheme):
     if acquisition_scheme.N_TE > 1:
         msg = 'tissue response estimation not yet implemented for data with '\
@@ -103,9 +67,10 @@ def estimate_TR2_anisotropic_tissue_response_model(
     response), is the model's rotational-harmonics representation.
 
     Each diffusion shell uses the order its b-value asks for, or the highest
-    lower one that its directions determine (:func:`zonal_order`). Coefficients
-    above that order are zero. A shell that determines only the mean raises
-    ValueError.
+    lower one that its directions determine
+    (:func:`~dmipy_fit.utils.spherical_convolution.zonal_order`). Coefficients
+    above that order are zero, and the scheme warns once which shells they are.
+    A shell that determines only the mean raises ValueError.
 
     Parameters
     ----------
@@ -128,17 +93,13 @@ def estimate_TR2_anisotropic_tissue_response_model(
     _check_single_te(acquisition_scheme)
     if not acquisition_scheme.N_dwi_shells:
         raise ValueError("Anisotropic tissue response requires a diffusion shell.")
-    orders = {}
-    for shell_index in acquisition_scheme.unique_dwi_indices:
-        shell_mask = acquisition_scheme.shell_indices == shell_index
-        orders[shell_index] = zonal_order(
-            acquisition_scheme.gradient_directions[shell_mask],
-            acquisition_scheme.shell_sh_orders[shell_index])
-        if orders[shell_index] == 0:
+    orders = acquisition_scheme.shell_zonal_orders
+    for shell_index, order in orders.items():
+        if order == 0:
             raise ValueError(
                 f"Anisotropic tissue response for shell {shell_index} "
                 f"(b={acquisition_scheme.shell_bvalues[shell_index]:g} s/m²): its "
-                f"{shell_mask.sum()} directions determine the mean only, not an "
+                f"{np.sum(acquisition_scheme.shell_indices == shell_index)} directions determine the mean only, not an "
                 "order 2 response about every fibre direction.")
 
     data = np.atleast_2d(np.asarray(data, float))

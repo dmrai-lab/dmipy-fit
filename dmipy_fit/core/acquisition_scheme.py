@@ -5,7 +5,7 @@ from dmipy_replay.sequences._helpers import unify_length_reference_delta_Delta
 from dmipy_replay.math.gradient_conversions import (
     g_from_b, q_from_b, b_from_q, g_from_q, b_from_g, q_from_g)
 from ..utils import utils
-from ..utils.spherical_convolution import real_sym_rh_basis
+from ..utils.spherical_convolution import real_sym_rh_basis, zonal_order
 from ..utils.sh_basis import real_sh_tournier
 from ..utils.spherical_mean import shell_mean_operator
 from scipy.cluster.hierarchy import fcluster, linkage
@@ -216,6 +216,7 @@ class PGSEAcquisitionScheme:
         self.N_dwi_shells = len(self.unique_dwi_indices)
         self.N_shells = len(self.unique_shell_indices)
         self.__dict__.pop("shell_mean_operators", None)
+        self.__dict__.pop("shell_zonal_orders", None)
         self.shell_sh_matrices = {}
         self.shell_sh_orders = {}
         for shell_index in self.unique_b0_indices:
@@ -269,6 +270,31 @@ class PGSEAcquisitionScheme:
         if cached is operators and reductions:
             warn("Spherical mean reduced harmonic order for " + "; ".join(reductions),
                  stacklevel=3)
+        return cached
+
+    @cached_property
+    def shell_zonal_orders(self):
+        """Order of each diffusion shell's fit of an axially symmetric signal, keyed by shell index.
+
+        The order its b-value asks for, or the highest lower one its directions
+        determine. Report all reduced orders in one warning on first use.
+        """
+        orders = {}
+        reductions = []
+        for index in self.unique_dwi_indices:
+            directions = self.gradient_directions[self.shell_indices == index]
+            requested = self.shell_sh_orders[index]
+            orders[index] = zonal_order(directions, requested)
+            if orders[index] < requested:
+                reductions.append(
+                    f"shell {index} (b={self.shell_bvalues[index]:g} s/m², "
+                    f"{len(directions)} directions): order {orders[index]} used, "
+                    f"order {requested} requested by b")
+        # Publish one result even if two threads first access the property together.
+        cached = self.__dict__.setdefault("shell_zonal_orders", orders)
+        if cached is orders and reductions:
+            warn("Anisotropic tissue response reduced harmonic order, higher coefficients are zero, for "
+                 + "; ".join(reductions), stacklevel=3)
         return cached
 
     @property

@@ -15,8 +15,8 @@ from dmipy_fit.core.modeling_framework import (
     MultiCompartmentSphericalHarmonicsModel)
 from dmipy_fit.signal_models.tissue_response_models import (
     estimate_TR1_isotropic_tissue_response_model,
-    estimate_TR2_anisotropic_tissue_response_model,
-    zonal_order)
+    estimate_TR2_anisotropic_tissue_response_model)
+from dmipy_fit.utils.spherical_convolution import zonal_order
 from dmipy_fit.utils.construct_observation_matrix import (
     construct_model_based_A_matrix)
 scheme = wu_minn_hcp_acquisition_scheme()
@@ -127,6 +127,21 @@ def test_anisotropic_response_refuses_mean_only_shell(n):
     acquisition = acquisition_scheme_from_bvalues(np.r_[0., np.full(n, 3e9)], dirs)
     with pytest.raises(ValueError, match=r"shell 1 .*3e\+09.*determine the mean only"):
         estimate_TR2_anisotropic_tissue_response_model(acquisition, np.ones(n + 1))
+
+
+def test_a_lowered_order_is_said_once_per_scheme():
+    rng = np.random.default_rng(42)
+    dirs = rng.normal(size=(17 + 96, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    acquisition = acquisition_scheme_from_bvalues(
+        np.r_[0., np.full(17, 3e9), np.full(96, 1e9)], np.vstack(([0., 0., 0.], dirs)))
+    data = G2Zeppelin(lambda_par=1.7e-9, lambda_perp=0.4e-9, mu=[0., 0.])(acquisition)
+    with pytest.warns(UserWarning, match="reduced harmonic order") as caught:
+        estimate_TR2_anisotropic_tissue_response_model(acquisition, data)
+        estimate_TR2_anisotropic_tissue_response_model(acquisition, data)
+    said, = [str(w.message) for w in caught if "tissue response reduced" in str(w.message)]
+    assert "b=3e+09 s/m², 17 directions): order 4 used, order 10 requested" in said
+    assert "96 directions" not in said
 
 
 def test_zonal_order_keeps_the_requested_order_where_the_directions_determine_it():

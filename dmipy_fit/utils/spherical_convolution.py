@@ -8,7 +8,8 @@ numba, have_numba = optional_module("numba")
 
 __all__ = [
     'real_sym_rh_basis',
-    'sh_convolution'
+    'sh_convolution',
+    'zonal_order',
 ]
 
 
@@ -63,3 +64,39 @@ def sh_convolution(f_distribution_sh, kernel_rh):
 
 if have_numba:
     sh_convolution = numba.njit()(sh_convolution)
+
+
+MAX_ZONAL_CONDITION = 30.0
+"""Largest condition number of a shell's zonal fit, over the tested fibre directions, at which its order is used."""
+
+_N_FIBRE_DIRECTIONS = 2000
+
+
+def _fibre_directions():
+    """Directions spread evenly over a half sphere, on which a shell's zonal fit is tested."""
+    i = np.arange(_N_FIBRE_DIRECTIONS) + 0.5
+    z = 1 - i / _N_FIBRE_DIRECTIONS
+    phi = np.pi * (1 + np.sqrt(5)) * i
+    r = np.sqrt(1 - z**2)
+    return np.column_stack((r * np.cos(phi), r * np.sin(phi), z))
+
+
+def zonal_order(directions, requested):
+    """Highest even order up to ``requested`` that a shell determines for an axially symmetric signal.
+
+    The fit about one fibre direction has ``order / 2 + 1`` unknowns, far fewer than a full spherical
+    harmonics expansion. The order is used when the fit's condition number is at most
+    ``MAX_ZONAL_CONDITION`` for each of 2000 fibre directions spread over the half sphere, about 0.06 rad
+    apart, so it depends on the gradient directions alone and not on the data. A fibre direction at which
+    the fit is singular lies close enough to a tested one to exceed the limit there: three perpendicular
+    gradient directions, which make one angle with the space diagonal, reach 65. Order zero determines
+    only the mean.
+    """
+    cos = np.clip(_fibre_directions() @ np.asarray(directions, float).T, -1., 1.)
+    for order in range(int(requested), 0, -2):
+        if order // 2 + 1 > cos.shape[1]:
+            continue
+        basis = real_sym_rh_basis(order, np.arccos(cos)).reshape(cos.shape + (-1,))
+        if np.linalg.cond(basis).max() <= MAX_ZONAL_CONDITION:
+            return order
+    return 0
