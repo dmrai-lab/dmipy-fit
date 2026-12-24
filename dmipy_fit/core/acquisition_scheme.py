@@ -1,3 +1,5 @@
+from functools import cached_property
+
 import numpy as np
 from dmipy_replay.sequences._helpers import unify_length_reference_delta_Delta
 from dmipy_replay.math.gradient_conversions import (
@@ -5,6 +7,7 @@ from dmipy_replay.math.gradient_conversions import (
 from ..utils import utils
 from ..utils.spherical_convolution import real_sym_rh_basis
 from ..utils.sh_basis import real_sh_tournier
+from ..utils.spherical_mean import shell_mean_operator
 from scipy.cluster.hierarchy import fcluster, linkage
 from warnings import warn
 
@@ -195,6 +198,7 @@ class PGSEAcquisitionScheme:
         self.N_b0_shells = len(self.unique_b0_indices)
         self.N_dwi_shells = len(self.unique_dwi_indices)
         self.N_shells = len(self.unique_shell_indices)
+        self.__dict__.pop("shell_mean_operators", None)
         self.shell_sh_matrices = {}
         self.shell_sh_orders = {}
         for shell_index in self.unique_b0_indices:
@@ -224,6 +228,29 @@ class PGSEAcquisitionScheme:
         if len(self.unique_dwi_indices) > 0:
             self.rotational_harmonics_scheme = (
                 RotationalHarmonicsAcquisitionScheme(self))
+
+    @cached_property
+    def shell_mean_operators(self):
+        """Diffusion-shell integrals, keyed by shell index.
+
+        Report all reduced orders in one warning on first use. Shell b-values
+        are reported in s/m² and direction counts include repeated measurements.
+        """
+        operators = {}
+        reductions = []
+        for index, basis in self.shell_sh_matrices.items():
+            operator = shell_mean_operator(basis)
+            operators[index] = operator
+            requested = self.shell_sh_orders[index]
+            if operator.order < requested:
+                reductions.append(
+                    f"shell {index} (b={self.shell_bvalues[index]:g} s/m², "
+                    f"{basis.shape[0]} directions): order {operator.order} used, "
+                    f"order {requested} requested by b")
+        if reductions:
+            warn("Spherical mean reduced harmonic order for " + "; ".join(reductions),
+                 stacklevel=3)
+        return operators
 
     @property
     def shell_fingerprints(self):

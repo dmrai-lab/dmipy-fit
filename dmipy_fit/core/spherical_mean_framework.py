@@ -25,42 +25,22 @@ numba, have_numba = optional_module("numba")
 __all__ = ['MultiCompartmentSphericalMeanModel', 'compute_sm_w_norms']
 
 
-def compute_sm_w_norms(acquisition_scheme, sh_order=6):
-    """Per-shell L2 norm of the L=0 zonal harmonic weight vector.
+def compute_sm_w_norms(acquisition_scheme):
+    """Return the L2 norm of the averaging weights for each acquisition shell.
 
-    The spherical mean for shell s is  y_s = w_s^T r_s  where
-    w_s = pinv(Y_s)[0, :] / (2 sqrt(π))  is the L=0 row of the
-    pseudoinverse SH matrix, normalised by the Y_00 integral.
-    The effective noise std on y_s is  σ_eff_s = σ · ‖w_s‖₂.
-
-    For b0 shells (averaged directly) the weight is uniform 1/N_dirs,
-    so ‖w‖₂ = 1/sqrt(N_dirs).
-
-    Parameters
-    ----------
-    acquisition_scheme : DmipyAcquisitionScheme
-    sh_order : int
-        SH expansion order (must match the order used during SM estimation).
-
-    Returns
-    -------
-    w_norms : np.ndarray, shape (N_shells,)
-        ‖w_s‖₂ for each shell in acquisition_scheme.unique_shell_indices,
-        in the same order as acquisition_scheme.shell_b_values.
+    Independent per-measurement noise of standard deviation sigma gives shell
+    noise of standard deviation sigma times this norm. A b0 shell with N
+    measurements has uniform weights and norm 1/sqrt(N).
     """
-    w_norms = []
-    for shell_idx in acquisition_scheme.unique_shell_indices:
-        shell_mask = acquisition_scheme.shell_indices == shell_idx
-        if acquisition_scheme.shell_b0_mask[shell_idx]:
-            N_dirs = int(np.sum(shell_mask))
-            w_norms.append(1.0 / np.sqrt(N_dirs))
+    operators = acquisition_scheme.shell_mean_operators
+    w_norms = np.empty(acquisition_scheme.N_shells)
+    for index in acquisition_scheme.unique_shell_indices:
+        if acquisition_scheme.shell_b0_mask[index]:
+            count = np.count_nonzero(acquisition_scheme.shell_indices == index)
+            w_norms[index] = 1.0 / np.sqrt(count)
         else:
-            sh_mat = acquisition_scheme.shell_sh_matrices[shell_idx]
-            sh_mat_inv = np.linalg.pinv(sh_mat)
-            # L=0 row / (2*sqrt(pi)) matches estimate_spherical_mean_shell
-            w = sh_mat_inv[0, :] / (2.0 * np.sqrt(np.pi))
-            w_norms.append(np.linalg.norm(w))
-    return np.array(w_norms)
+            w_norms[index] = np.linalg.norm(operators[index].weights)
+    return w_norms
 
 
 class MultiCompartmentSphericalMeanModel(MultiCompartmentModelProperties):

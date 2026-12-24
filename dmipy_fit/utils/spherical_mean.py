@@ -1,86 +1,96 @@
+from dataclasses import dataclass
+from math import isqrt
+
 import numpy as np
+
 from .sh_basis import real_sh_tournier
-from . import utils
 
 __all__ = [
+    'MAX_SHELL_MEAN_CONDITION',
     'estimate_spherical_mean_multi_shell',
-    'estimate_spherical_mean_shell'
+    'estimate_spherical_mean_shell',
 ]
 
+# A limit of 3 keeps the noise factor below 1.25 in the four direction-table tests.
+MAX_SHELL_MEAN_CONDITION = 3.0
+_Y00_INTEGRAL = 2 * np.sqrt(np.pi)
 
-def estimate_spherical_mean_multi_shell(E_attenuation, acquisition_scheme,
-                                        sh_order=6):
-    r""" Estimates the spherical mean per shell of multi-shell acquisition.
-    Uses spherical harmonics to do the estimation.
 
-    Parameters
-    ----------
-    E_attenuation : array, shape (N),
-        signal attenuation.
-    bvecs : array, shape (N x 3),
-        x, y, z components of cartesian unit b-vectors.
-    b_shell_indices : array, shape (N)
-        array of integers indicating which measurement belongs to which shell.
-        0 should be used for b0 measurements, 1 for the lowest b-value shell,
-        2 for the second lowest etc.
+@dataclass(frozen=True)
+class ShellMean:
+    """Angular integration on a diffusion shell, through the supported even order."""
 
-    Returns
-    -------
-    E_mean : array, shape (number of b-shells)
-        spherical means of the signal attenuation per shell of the. For
-        example, if there are three shells in the acquisition then the array
-        is of length 3.
+    order: int
+    _inverse: np.ndarray
+
+    @property
+    def y00(self):
+        """Weights for estimating the constant spherical harmonic coefficient."""
+        return self._inverse[0]
+
+    @property
+    def weights(self):
+        """Dimensionless weights for the angular mean, summing to one."""
+        return self.y00 / _Y00_INTEGRAL
+
+    def average(self, signal):
+        """Average one value per direction, in the same units as the signal."""
+        # Keep the matrix-vector operation and division to preserve the existing
+        # rounding on shells that support the requested order.
+        return np.dot(self._inverse, signal)[0] / _Y00_INTEGRAL
+
+
+def shell_mean_operator(sh_matrix):
+    """Build the angular integral from a float64 Tournier even-harmonic basis.
+
+    Rows are directions and columns are complete even degrees in ascending
+    order, starting at zero. Select the highest sampled order with at least
+    as many rows as columns and condition number at most
+    ``MAX_SHELL_MEAN_CONDITION``. Degree zero integrates only constants.
     """
-    shell_indices = acquisition_scheme.shell_indices
-    gradient_directions = acquisition_scheme.gradient_directions
-    unique_indices = acquisition_scheme.unique_shell_indices
+    n_dirs, n_terms = sh_matrix.shape
+    order = (isqrt(8 * n_terms + 1) - 3) // 2
+    if n_dirs == 0:
+        raise ValueError("A shell mean needs at least one direction.")
+    if order < 0 or order % 2 or (order + 1) * (order + 2) // 2 != n_terms:
+        raise ValueError("A shell mean needs complete even spherical harmonic degrees.")
+    for degree in range(order, -1, -2):
+        terms = (degree + 1) * (degree + 2) // 2
+        if terms <= n_dirs:
+            basis = sh_matrix[:, :terms]
+            if np.linalg.cond(basis) <= MAX_SHELL_MEAN_CONDITION:
+                return ShellMean(degree, np.linalg.pinv(basis))
+    raise ValueError("A shell mean needs a nonzero constant spherical harmonic.")
 
-    E_mean = np.ones(acquisition_scheme.N_shells)
-    for b_shell_index in unique_indices:  # per shell
-        shell_mask = shell_indices == b_shell_index
-        E_shell = E_attenuation[shell_mask]
-        if acquisition_scheme.shell_b0_mask[b_shell_index]:
-            E_mean[b_shell_index] = np.mean(E_shell)
+
+def estimate_spherical_mean_multi_shell(E_attenuation, acquisition_scheme):
+    """Return one angular mean per shell from a vector of measured attenuations.
+
+    Average b0 measurements directly and use each diffusion shell's supported
+    even-harmonic order for angular integration.
+    """
+    operators = acquisition_scheme.shell_mean_operators
+    E_mean = np.empty(acquisition_scheme.N_shells)
+    for index in acquisition_scheme.unique_shell_indices:
+        signal = E_attenuation[acquisition_scheme.shell_indices == index]
+        if acquisition_scheme.shell_b0_mask[index]:
+            E_mean[index] = np.mean(signal)
         else:
-            sh_mat = acquisition_scheme.shell_sh_matrices[b_shell_index]
-            bvecs_shell = gradient_directions[shell_mask]
-            E_mean[b_shell_index] = estimate_spherical_mean_shell(
-                E_shell, bvecs_shell, sh_order, sh_mat)
+            E_mean[index] = operators[index].average(signal)
     return E_mean
 
 
-def estimate_spherical_mean_shell(
-        E_shell, bvecs_shell, sh_order=6, sh_mat=None):
-    """ Estimates spherical mean of a shell of measurements using
-    spherical harmonics.
-    The spherical mean is contained only in the Y00 spherical harmonic, as long
-    as the basis expansion order is sufficient to capture the spherical signal.
+def estimate_spherical_mean_shell(E_shell, bvecs_shell, sh_order=6, sh_mat=None):
+    """Return the angular mean of an attenuation vector for one shell.
 
-    Parameters
-    ----------
-    E_shell : array, shape(N),
-        signal attenuation values.
-    bvecs_shell : array, shape (N x 3),
-        Cartesian unit vectors describing the orientation of the signal
-        attenuation values.
-    sh_order : integer,
-        maximum spherical harmonics order. It needs to be high enough to
-        describe the spherical profile of the signal attenuation. The order 6
-        is sufficient to describe a stick at b-values up to 10,000 s/mm^2.
-    sh_mat : array of size (N_bvecs, N_coefficients),
-        possibly precomputed spherical harmonics transform matrix.
-
-    Returns
-    -------
-    E_mean : float,
-        spherical mean of the signal attenuation.
+    ``bvecs_shell`` gives one Cartesian unit vector per attenuation. Pass a
+    precomputed even Tournier basis as ``sh_mat`` or build the basis from the
+    directions up to the even maximum ``sh_order``. Integration is exact for
+    the harmonics through the highest order that the sampling can support
+    within ``MAX_SHELL_MEAN_CONDITION``, up to float64 rounding.
     """
     if sh_mat is None:
         sh_mat = real_sh_tournier(sh_order, bvecs_shell)
-    sh_mat_inv = np.linalg.pinv(sh_mat)
-    E_sh_coef = np.dot(sh_mat_inv, E_shell)
-    # Integral of sphere is 1 / (4 * np.pi)
-    # Integral of Y00 spherical harmonic is 2 * np.sqrt(np.pi)
-    # Multiplication results in normalization of 1 / (2 * np.sqrt(np.pi))
-    E_mean = E_sh_coef[0] / (2 * np.sqrt(np.pi))
-    return E_mean
+    else:
+        sh_mat = np.asarray(sh_mat, dtype=np.float64)
+    return shell_mean_operator(sh_mat).average(E_shell)
