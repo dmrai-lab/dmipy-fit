@@ -21,7 +21,7 @@ def estimate_TR1_isotropic_tissue_response_model(acquisition_scheme, data):
     kernel of e.g. CSF or grey matter from array of candidate voxels.
 
     For each acquisition shell the Y00 spherical-harmonic coefficient of every
-    voxel's signal is estimated (by the shell's SH pseudo-inverse); their
+    voxel's signal is estimated using the shell's angular integration weights. Their
     average over the voxels, divided by the average b = 0 signal (the S0
     response), is the model's rotational-harmonics representation.
 
@@ -45,9 +45,10 @@ def estimate_TR1_isotropic_tissue_response_model(acquisition_scheme, data):
     data = np.atleast_2d(np.asarray(data, float))
     S0_response = np.mean(data[:, acquisition_scheme.b0_mask])
     rh = np.zeros((acquisition_scheme.N_dwi_shells, 1))
+    operators = acquisition_scheme.shell_mean_operators
     for j, shell_index in enumerate(acquisition_scheme.unique_dwi_indices):
         shell_mask = acquisition_scheme.shell_indices == shell_index
-        y00 = np.linalg.pinv(acquisition_scheme.shell_sh_matrices[shell_index])[0]
+        y00 = operators[shell_index].y00
         rh[j, 0] = np.mean(data[:, shell_mask] @ y00)
     TR1 = TR1IsotropicTissueResponseModel(acquisition_scheme, rh / S0_response)
     return S0_response, TR1
