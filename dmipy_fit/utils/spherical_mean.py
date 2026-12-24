@@ -34,7 +34,7 @@ class ShellMean:
         return self.y00 / _Y00_INTEGRAL
 
     def average(self, signal):
-        """Average one value per direction, in the same units as the signal."""
+        """Average over the first axis (directions), in the signal's units."""
         # Keep the matrix-vector operation and division to preserve the existing
         # rounding on shells that support the requested order.
         return np.dot(self._inverse, signal)[0] / _Y00_INTEGRAL
@@ -82,9 +82,11 @@ def estimate_spherical_mean_multi_shell(E_attenuation, acquisition_scheme, sh_or
 
 
 def estimate_spherical_mean_shell(E_shell, bvecs_shell, sh_order=6, sh_mat=None):
-    """Return the angular mean of an attenuation vector for one shell.
+    """Return the angular mean of attenuation on one shell.
 
-    ``bvecs_shell`` gives one Cartesian unit vector per attenuation. Pass a
+    The first axis of ``E_shell`` indexes directions. Each optional column is
+    an independent signal. ``bvecs_shell`` gives one Cartesian unit vector per
+    direction. Pass a
     precomputed even Tournier basis as ``sh_mat`` or build the basis from the
     directions up to the even maximum ``sh_order``. Integration is exact for
     the harmonics through the highest order that the sampling can support

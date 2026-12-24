@@ -87,7 +87,7 @@ def _stick(b, diffusivity, directions, axes):
 
 
 def _old_mean(signal, basis):
-    return (np.linalg.pinv(basis) @ signal)[0] / (2 * np.sqrt(np.pi))
+    return np.dot(np.linalg.pinv(basis), signal)[0] / (2 * np.sqrt(np.pi))
 
 
 def _scheme(b, directions):
@@ -149,19 +149,16 @@ def test_direction_spread_table(b, n, directions_at):
     directions = directions_at(n)
     signal, reference = _stick(b * 1e9, 1.7e-9, directions, _golden_spiral(400))
     scheme = _scheme(b * 1e9, directions)
-    data = np.vstack((np.ones(signal.shape[1]), signal))
-    averages = np.array([
-        spherical_mean.estimate_spherical_mean_multi_shell(voxel, scheme)[1]
-        for voxel in data.T
-    ])
-    old = _old_mean(signal, scheme.shell_sh_matrices[1])
+    basis = scheme.shell_sh_matrices[1]
+    averages = spherical_mean.estimate_spherical_mean_shell(signal, directions, sh_mat=basis)
+    old = _old_mean(signal, basis)
     error = np.max(np.abs(averages - reference))
     assert error <= np.max(np.abs(signal.mean(axis=0) - reference))
     if directions_at is _repulsion:
         assert error <= 0.003
     factor = np.sqrt(n) * compute_sm_w_norms(scheme)[1]
     assert 1 - 1e-12 <= factor <= 1.25
-    old_factor = np.sqrt(n) * np.linalg.norm(np.linalg.pinv(scheme.shell_sh_matrices[1])[0])
+    old_factor = np.sqrt(n) * np.linalg.norm(np.linalg.pinv(basis)[0])
     old_factor /= 2 * np.sqrt(np.pi)
     print(f"{b=} {n=} error={np.max(abs(old-reference)):.5g}->{error:.5g} "
           f"noise={old_factor:.5g}->{factor:.5g}")
