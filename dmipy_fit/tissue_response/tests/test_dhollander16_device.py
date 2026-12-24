@@ -84,8 +84,11 @@ def test_the_responses_are_the_dipy_estimators_on_the_selected_voxels(phantom, t
     for k, model in ((1, gm), (2, csf)):
         vox = data[sel[..., k] > 0]
         s0 = np.mean(vox[:, sch.b0_mask])
-        ref = [np.mean([np.linalg.pinv(sch.shell_sh_matrices[i])[0] @ v[sch.shell_indices == i] for v in vox])
-               for i in sch.unique_dwi_indices]
+        # Y00 at the order the shell's 96 random directions carry: 6, 4 and 4, where the b-values ask for 6, 8 and 10.
+        orders = {i: sch.shell_mean_operators[i].order for i in sch.unique_dwi_indices}
+        assert list(orders.values()) == [6, 4, 4]
+        ref = [np.mean(np.linalg.lstsq(sch.shell_sh_matrices[i][:, :(o + 1) * (o + 2) // 2],
+                                       vox[:, sch.shell_indices == i].T, rcond=None)[0][0]) for i, o in orders.items()]
         np.testing.assert_allclose(model._rotational_harmonics[:, 0], np.array(ref) / s0, rtol=1e-12)
         assert S0s[k] == pytest.approx(s0, rel=1e-12)
 
