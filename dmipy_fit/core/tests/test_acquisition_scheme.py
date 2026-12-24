@@ -293,6 +293,34 @@ def test_n_te_counts_distinct_echo_times_not_shells():
     assert len(sch.shell_bvalues) == 3 and sch.N_TE == 1
 
 
+def test_ramped_pgse_shells_group_timing_roundoff():
+    from dmipy_replay.sequences import pgse
+
+    dirs = np.random.default_rng(42).normal(size=(35, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    b = np.r_[0., np.full(34, 3e9)]
+    separation = np.repeat([0.015, 0.017], [18, 17])
+    seq = pgse(dirs, 0.006, separation, bvalues=b, TE=0.030)
+    scheme = AcquisitionScheme(seq)
+
+    _, counts = np.unique(scheme.shell_indices[~scheme.b0_mask], return_counts=True)
+    assert_array_equal(counts, [17, 17])
+    assert_array_equal(scheme.delta, seq.encoding.delta)
+    assert_array_equal(scheme.Delta, seq.encoding.Delta)
+
+
+@pytest.mark.parametrize("edge", [0.0, 0.5e-9])
+def test_timing_groups_do_not_depend_on_a_rounding_edge(edge):
+    """Timings 0.15 ns apart are one shell also where they straddle a half nanosecond; 30 ns apart they are two."""
+    from dmipy_fit.core.acquisition_scheme import _grouped_timings
+
+    centre = 0.0150 + edge
+    near = centre + np.array([0.07e-9, -0.08e-9, 0.0])
+    assert len(np.unique(_grouped_timings(near))) == 1
+    both = np.r_[near, near + 30e-9]
+    assert_array_equal(np.unique(_grouped_timings(both), return_inverse=True)[1], [0, 0, 0, 1, 1, 1])
+
+
 def test_dti_gradient_table_multi_delta_scheme():
     """A per-shell delta/Delta protocol is a valid tensor input: every measurement is in the table
     and the timings, not unique, are left off it; a single-timing scheme carries its timings."""

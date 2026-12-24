@@ -5,7 +5,7 @@ from dmipy_replay.sequences._helpers import unify_length_reference_delta_Delta
 from dmipy_replay.math.gradient_conversions import (
     g_from_b, q_from_b, b_from_q, g_from_q, b_from_g, q_from_g)
 from ..utils import utils
-from ..utils.spherical_convolution import real_sym_rh_basis
+from ..utils.spherical_convolution import real_sym_rh_basis, zonal_order
 from ..utils.sh_basis import real_sh_tournier
 from ..utils.spherical_mean import shell_mean_operator
 from scipy.cluster.hierarchy import fcluster, linkage
@@ -37,6 +37,19 @@ def get_sh_order_from_bval(bval):
                   np.inf]
     sh_orders = np.arange(2, 15, 2)
     return sh_orders[np.argmax(bvals > bval)]
+
+
+_TIMING_GAP = 1e-9  # s; pulse timings closer than this are one timing
+
+
+def _grouped_timings(values):
+    """Each timing replaced by the smallest of its group; a group ends where the next larger timing is `_TIMING_GAP` or more away.
+
+    Rounding to a grid would split equal timings that lie on two sides of a grid edge.
+    """
+    distinct, inverse = np.unique(values, return_inverse=True)
+    starts = np.r_[True, np.diff(distinct) >= _TIMING_GAP]
+    return distinct[starts][np.cumsum(starts) - 1][inverse]
 
 
 class PGSEAcquisitionScheme:
@@ -84,7 +97,8 @@ class PGSEAcquisitionScheme:
         """Compute (or recompute) shell clustering and all derived properties.
 
         Groups measurements by (delta, Delta, TE, oscillation_frequency) and
-        then clusters b-values within each group.  Including
+        then clusters b-values within each group. Pulse timings less than
+        1 ns apart count as one timing in the shell key. Including
         oscillation_frequency ensures that PGSE and OGSE shells at the same
         b-value are never merged into one shell.
 
@@ -101,8 +115,11 @@ class PGSEAcquisitionScheme:
             # timing (OGSE, GRE) have delta/Delta = None, so filter None out — an
             # un-filtered None becomes a 0-d array and breaks the column_stack.
             osc_freq = getattr(self, 'oscillation_frequency', None)
-            cols = [c for c in (self.delta, self.Delta, self.TE, osc_freq)
-                    if c is not None]
+            # Half-amplitude crossings measured on float32 gradient samples
+            # can differ by sub-ns rounding across directions. Group the key
+            # while keeping the delivered timings for signal models.
+            cols = [_grouped_timings(c) for c in (self.delta, self.Delta) if c is not None]
+            cols.extend(c for c in (self.TE, osc_freq) if c is not None)
             if cols:
                 deltas = np.column_stack(cols)
             else:
@@ -199,6 +216,7 @@ class PGSEAcquisitionScheme:
         self.N_dwi_shells = len(self.unique_dwi_indices)
         self.N_shells = len(self.unique_shell_indices)
         self.__dict__.pop("shell_mean_operators", None)
+        self.__dict__.pop("shell_zonal_orders", None)
         self.shell_sh_matrices = {}
         self.shell_sh_orders = {}
         for shell_index in self.unique_b0_indices:
@@ -252,6 +270,31 @@ class PGSEAcquisitionScheme:
         if cached is operators and reductions:
             warn("Spherical mean reduced harmonic order for " + "; ".join(reductions),
                  stacklevel=3)
+        return cached
+
+    @cached_property
+    def shell_zonal_orders(self):
+        """Order of each diffusion shell's fit of an axially symmetric signal, keyed by shell index.
+
+        The order its b-value asks for, or the highest lower one its directions
+        determine. Report all reduced orders in one warning on first use.
+        """
+        orders = {}
+        reductions = []
+        for index in self.unique_dwi_indices:
+            directions = self.gradient_directions[self.shell_indices == index]
+            requested = self.shell_sh_orders[index]
+            orders[index] = zonal_order(directions, requested)
+            if orders[index] < requested:
+                reductions.append(
+                    f"shell {index} (b={self.shell_bvalues[index]:g} s/m², "
+                    f"{len(directions)} directions): order {orders[index]} used, "
+                    f"order {requested} requested by b")
+        # Publish one result even if two threads first access the property together.
+        cached = self.__dict__.setdefault("shell_zonal_orders", orders)
+        if cached is orders and reductions:
+            warn("Anisotropic tissue response reduced harmonic order, higher coefficients are zero, for "
+                 + "; ".join(reductions), stacklevel=3)
         return cached
 
     @property

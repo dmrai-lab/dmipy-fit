@@ -1,3 +1,10 @@
+from math import factorial
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_almost_equal, assert_array_equal, assert_raises
+from scipy.special import eval_legendre
+
 from dmipy_fit.signal_models.gaussian_models import G1Ball, G2Zeppelin
 from dmipy_fit.distributions import distribute_models
 from dmipy_fit.data.saved_acquisition_schemes import wu_minn_hcp_acquisition_scheme
@@ -9,8 +16,7 @@ from dmipy_fit.core.modeling_framework import (
 from dmipy_fit.signal_models.tissue_response_models import (
     estimate_TR1_isotropic_tissue_response_model,
     estimate_TR2_anisotropic_tissue_response_model)
-import numpy as np
-from numpy.testing import assert_array_almost_equal, assert_raises
+from dmipy_fit.utils.spherical_convolution import zonal_order
 from dmipy_fit.utils.construct_observation_matrix import (
     construct_model_based_A_matrix)
 scheme = wu_minn_hcp_acquisition_scheme()
@@ -66,6 +72,86 @@ def test_anisotropic_response_rh_coef_signal(
         zeppelin.rotational_harmonics_representation(scheme), 3)
     assert_array_almost_equal(
         aniso_model(scheme, mu=mu), data / S0_aniso, 3)
+
+
+@pytest.mark.parametrize("sampling, order", [("spiral", 10), ("random", 4)])
+def test_anisotropic_response_uses_supported_order(sampling, order):
+    if sampling == "spiral":
+        i = np.arange(50) + 0.5
+        z = i / len(i)
+        phi = np.pi * (3 - np.sqrt(5)) * i
+        r = np.sqrt(1 - z**2)
+        dirs = np.column_stack((r * np.cos(phi), r * np.sin(phi), z))
+    else:
+        dirs = np.random.default_rng(42).normal(size=(17, 3))
+        dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+
+    b = 3e9
+    acquisition = acquisition_scheme_from_bvalues(
+        np.r_[0., np.full(len(dirs), b)], np.vstack(([0., 0., 0.], dirs)),
+    )
+    d_par, d_perp = 0.85e-9, 0.8e-9
+    zeppelin = G2Zeppelin(lambda_par=d_par, lambda_perp=d_perp, mu=[0., 0.])
+    s0, response = estimate_TR2_anisotropic_tissue_response_model(
+        acquisition, 100. * zeppelin(acquisition),
+    )
+    assert s0 == 100.
+    coefficients = response.rotational_harmonics_representation(acquisition)[0]
+    n_terms = order // 2 + 1
+    assert_array_equal(coefficients[n_terms:], np.zeros(len(coefficients) - n_terms))
+
+    degree = np.arange(0, order + 1, 2)
+    basis = (eval_legendre(degree, dirs[:, 2, None]) *
+             np.sqrt((2 * degree + 1) / (4 * np.pi)))
+    kappa = b * (d_par - d_perp)
+    signal = np.exp(-b * d_perp - kappa * dirs[:, 2]**2)
+    expected, _, rank, _ = np.linalg.lstsq(basis, signal, rcond=None)
+    assert rank == n_terms
+    assert_allclose(coefficients[:n_terms], expected, rtol=0, atol=1e-12)
+    # The first omitted power of cos² bounds the Taylor remainder pointwise.
+    # Bound its projections onto the sampled and continuous harmonic bases.
+    tail = np.exp(-b * d_perp) * kappa**n_terms / factorial(n_terms)
+    sigma_min = np.linalg.svd(basis, compute_uv=False)[-1]
+    error = tail * (np.sqrt(len(dirs)) / sigma_min + np.sqrt(4 * np.pi))
+    x, weight = np.polynomial.legendre.leggauss(40)
+    exact = 2 * np.pi * (weight * np.exp(-b * d_perp - kappa * x**2)) @ (
+        eval_legendre(degree, x[:, None]) * np.sqrt((2 * degree + 1) / (4 * np.pi)))
+    assert_allclose(coefficients[:n_terms], exact, rtol=0, atol=error + 1e-12)
+
+
+@pytest.mark.parametrize("n", [1, 8])
+def test_anisotropic_response_refuses_mean_only_shell(n):
+    """One axis, however often it is measured, has one angle to every fibre."""
+    dirs = np.tile([0., 0., 1.], (n + 1, 1))
+    dirs[2::2] *= -1
+    acquisition = acquisition_scheme_from_bvalues(np.r_[0., np.full(n, 3e9)], dirs)
+    with pytest.raises(ValueError, match=r"shell 1 .*3e\+09.*determine the mean only"):
+        estimate_TR2_anisotropic_tissue_response_model(acquisition, np.ones(n + 1))
+
+
+def test_a_lowered_order_is_said_once_per_scheme():
+    rng = np.random.default_rng(42)
+    dirs = rng.normal(size=(17 + 96, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    acquisition = acquisition_scheme_from_bvalues(
+        np.r_[0., np.full(17, 3e9), np.full(96, 1e9)], np.vstack(([0., 0., 0.], dirs)))
+    data = G2Zeppelin(lambda_par=1.7e-9, lambda_perp=0.4e-9, mu=[0., 0.])(acquisition)
+    with pytest.warns(UserWarning, match="reduced harmonic order") as caught:
+        estimate_TR2_anisotropic_tissue_response_model(acquisition, data)
+        estimate_TR2_anisotropic_tissue_response_model(acquisition, data)
+    said, = [str(w.message) for w in caught if "tissue response reduced" in str(w.message)]
+    assert "b=3e+09 s/m², 17 directions): order 4 used, order 10 requested" in said
+    assert "96 directions" not in said
+
+
+def test_zonal_order_keeps_the_requested_order_where_the_directions_determine_it():
+    """A shell of 96 random directions keeps order 10, which a full expansion of 66 terms would not support."""
+    rng = np.random.default_rng(3)
+    dirs = rng.normal(size=(96, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    assert zonal_order(dirs, 10) == 10
+    assert zonal_order(np.eye(3), 10) == 0      # one angle to the fibre along the space diagonal
+    assert zonal_order(dirs[:1], 2) == 0
 
 
 def test_isotropic_convolution_kernel():
