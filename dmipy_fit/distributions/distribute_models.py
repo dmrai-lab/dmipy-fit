@@ -1083,6 +1083,10 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         Axis aligned with z-axis to be used as kernel for spherical
         convolution. Returns an array with rotational harmonics for each shell.
 
+        The harmonics are linear in the signal, so they are the diameter-weighted integral (the trapezoid rule of
+        :meth:`integrated_model`) of each model's own harmonics at each diameter: a model with a closed form
+        (the Gaussian-phase cylinder) keeps it, and one without is sampled at its own angles as before.
+
         Parameters
         ----------
         acquisition_scheme : PGSEAcquisitionScheme instance,
@@ -1095,6 +1099,40 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
+        if not all(isinstance(model, AnisotropicSignalModelProperties) for model in self.models):
+            # an isotropic model has no harmonics beyond the zeroth: sampled as before
+            return self._sampled_rotational_harmonics(acquisition_scheme, **kwargs)
+        kwargs = self.add_linked_parameters_to_parameters(kwargs)
+        distribution_parameters = {
+            parameter: kwargs.get(self._inverted_parameter_map[(self.distribution, parameter)])
+            for parameter in self.distribution.parameter_ranges}
+        radii, P_radii = self.distribution(**distribution_parameters)
+        partial_volumes = [kwargs[p] for p in self.partial_volume_names] if len(self.models) > 1 else []
+        remaining_volume_fraction = 1.
+        total = 0.
+        for model, partial_volume in zip(self.models, chain(partial_volumes, [None])):
+            parameters = {parameter: kwargs.get(self._inverted_parameter_map[(model, parameter)])
+                          for parameter in model.parameter_ranges}
+            rh = []
+            for radius in radii:
+                parameters[self.target_parameter] = radius * 2
+                rh.append(P_radii[len(rh)] * model.rotational_harmonics_representation(
+                    acquisition_scheme, **{**parameters, **self._pinned_axis(model)}))
+            rh = np.trapezoid(np.array(rh), x=radii, axis=0)
+            if partial_volume is not None:
+                volume_fraction = remaining_volume_fraction * partial_volume
+                remaining_volume_fraction = remaining_volume_fraction - volume_fraction
+            else:
+                volume_fraction = remaining_volume_fraction
+            total = total + volume_fraction * rh
+        return total
+
+    @staticmethod
+    def _pinned_axis(model):
+        """The fibre axis along z for a model that has one (its orientation parameter)."""
+        return {name: [0., 0.] for name, kind in model.parameter_types.items() if kind == 'orientation'}
+
+    def _sampled_rotational_harmonics(self, acquisition_scheme, **kwargs):
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
         # Isotropic distributed compartments (e.g. a Gamma-distributed sphere)
         # have no orientation parameter, so mu_param is never set. Their signal

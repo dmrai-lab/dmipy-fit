@@ -281,6 +281,11 @@ def gaussian_J_l(kappa, l_max=8):
     if n_levels == 1:
         return J
 
+    if abs(kappa) < _RECURRENCE_KAPPA_MIN:
+        # the upward recurrence divides by kappa at every step and loses every digit as kappa -> 0 (it returns
+        # numbers of order 1e+30 at kappa = 1e-6); there the integrand is smooth and a few Gauss-Legendre nodes are exact
+        return _legendre_moments(kappa, 0.0, n_levels, _SMALL_KAPPA_NODES)
+
     exp_k = np.exp(kappa)    # < 1 for kappa < 0, no overflow
     K_curr = exp_k / kappa - J0 / (2.0 * kappa)   # K_1
 
@@ -289,6 +294,24 @@ def gaussian_J_l(kappa, l_max=8):
         K_curr = K_curr - (4 * m + 5) * J[m + 1] / (2.0 * kappa)
 
     return J
+
+
+# below this |kappa| the recurrence of gaussian_J_l is replaced by quadrature (its relative error is 5e-10 at |kappa| = 1
+# and grows as kappa^-n_levels towards 0; at 4 it is 1e-13)
+_RECURRENCE_KAPPA_MIN = 4.0
+_SMALL_KAPPA_NODES = 48
+_KAPPA_OVERFLOW = 600.0   # exp(kappa) is finite to 709
+
+
+def _legendre_moments(along, across, n_levels, n_nodes):
+    r"""``\int P_l(t) exp(along t^2 + across (1 - t^2)) dt`` for ``l = 0, 2, ..., 2 (n_levels - 1)``, by Gauss-Legendre
+    on ``t``. With both exponents ``<= 0`` nothing overflows; the integrand is entire, so the error falls
+    geometrically once the nodes outnumber about ``8 sqrt(|along - across|)`` (relative error below 1e-9 for
+    ``n_nodes >= 32 + 8 sqrt(|along - across|)``, up to 700)."""
+    from scipy.special import eval_legendre
+    t, w = np.polynomial.legendre.leggauss(n_nodes)
+    weights = w * np.exp(along * t ** 2 + across * (1.0 - t ** 2))
+    return np.array([np.sum(weights * eval_legendre(2 * m, t)) for m in range(n_levels)])
 
 
 def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
@@ -323,11 +346,15 @@ def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
     lambda_par = float(np.asarray(lambda_par).flat[0])
     lambda_perp = float(np.asarray(lambda_perp).flat[0])
     kappa = -b * (lambda_par - lambda_perp)
-    J = gaussian_J_l(kappa, l_max=sh_order)
-
     n_levels = sh_order // 2 + 1
-    rh = np.empty(n_levels)
     exp_factor = float(np.exp(-b * lambda_perp))
+    if kappa > _KAPPA_OVERFLOW:
+        # exp(kappa) overflows (the attenuation across is stronger than along, by e^-600 or more): the whole
+        # kernel exp(-b lambda_perp) exp(kappa t^2) is formed in one exponent, which stays below 1
+        J = _legendre_moments(-b * lambda_par, -b * lambda_perp, n_levels, 32 + int(math.ceil(8.0 * math.sqrt(kappa))))
+        exp_factor = 1.0
+    else:
+        J = gaussian_J_l(kappa, l_max=sh_order)
     l_vals = np.arange(0, 2 * n_levels, 2, dtype=float)     # 0, 2, 4, ...
     rh = (2.0 * np.pi * np.sqrt((2 * l_vals + 1) / (4.0 * np.pi))
           * exp_factor * J)
