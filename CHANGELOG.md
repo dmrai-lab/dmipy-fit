@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Add AMICO dictionary fitting with ActiveAx and NODDI presets and weighted parameter maps. See the [AMICO guide](docs/amico.md).
+- Add the MAP-MRI function basis (`dmipy_fit.utils.mapmri_basis`) with closed forms for the return probabilities, the mean square displacement and the Laplacian norm, and `dmipy_fit.optimizers.mapmri.fit_mapmri`: the Laplacian-regularised fit under E(0) = 1, its weight by generalised cross-validation. DIPY's regularised fit solves without that condition and rescales, so its coefficients differ slightly.
 
 ### Upgrading from 3.1.0
 

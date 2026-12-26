@@ -220,13 +220,21 @@ def _dipy_to_ours(ref):
 
 
 def _scheme_of(ref):
-    return AcquisitionScheme.from_pgse(ref['bvalues'], ref['directions'], 0.01, 0.03)
+    """A scheme with the reference's q-values. Versions of the acquisition package differ in the third digit of the pulse
+    timings they give this scheme (10 ms or 9.97 ms), so the b-values are scaled to its own diffusion time."""
+    def tau(delta, Delta):
+        return Delta - delta / 3
+    probe = AcquisitionScheme.from_pgse(ref['bvalues'], ref['directions'], 0.01, 0.03)
+    b = ref['bvalues'] * tau(probe.delta[0], probe.Delta[0]) / tau(ref['delta'], ref['Delta'])
+    scheme = AcquisitionScheme.from_pgse(b, ref['directions'], 0.01, 0.03)
+    q = np.sqrt(ref['bvalues'] / tau(ref['delta'], ref['Delta'])) / (2 * np.pi)
+    np.testing.assert_allclose(np.linalg.norm(_q_of(scheme), axis=1), q, rtol=1e-9)
+    return scheme
 
 
 def test_d_dipy_reference_basis_closed_forms_and_fit():
     ref = _reference()
     scheme = _scheme_of(ref)
-    assert np.isclose(scheme.delta[0], ref['delta']) and np.isclose(scheme.Delta[0], ref['Delta'])
     u, rot, order = _dipy_to_ours(ref)
     c = ref['coefficients'][order]
     # the basis: DIPY's own coefficients on our design reproduce DIPY's fitted signal
@@ -244,14 +252,32 @@ def test_d_dipy_reference_basis_closed_forms_and_fit():
     assert abs(ours @ mb.mapmri_basis_at_origin(6) - 1) < 1e-12
 
 
+def test_d_dipy_regularised_fit_is_a_free_fit_rescaled():
+    """DIPY's Laplacian-regularised coefficients are those of a fit without the condition E(0) = 1, divided by the E(0) it
+    returns; ours are the optimum under the condition. The two agree where the weight is small and part as it grows."""
+    ref = _reference()
+    u, rot, order = _dipy_to_ours(ref)
+    theirs = ref['coefficients_laplacian'][order]
+    Phi, a = mb.mapmri_basis(_q_of(_scheme_of(ref)), 6, u, rot), mb.mapmri_basis_at_origin(6)
+    R, weight = mb.laplacian_matrix(6, u), 0.05 * 1e3                # DIPY's norm is in mm: 1e3 of ours
+    free = np.linalg.solve(Phi.T @ Phi + weight * R, Phi.T @ ref['signal'])
+    np.testing.assert_allclose(free / (a @ free), theirs, rtol=0, atol=1e-12)
+    ours = fit_mapmri(_scheme_of(ref), ref['signal'], 6, scales=u, rotation=rot, weight=weight).coefficients
+    assert np.abs(ours - theirs).max() > 1e-3
+
+    def objective(c):
+        return np.sum((ref['signal'] - Phi @ c) ** 2) + weight * c @ R @ c
+    assert abs(a @ ours - 1) < 1e-12 and objective(ours) < objective(theirs)
+
+
 def test_d_dipy_live_when_installed():
     pytest.importorskip('dipy')
     from dipy.core.gradients import gradient_table
     from dipy.reconst.mapmri import MapmriModel
     ref = _reference()
     scheme = _scheme_of(ref)
-    gtab = gradient_table(ref['bvalues'] / 1e6, bvecs=ref['directions'], big_delta=scheme.Delta[0],
-                          small_delta=scheme.delta[0], b0_threshold=0)
+    gtab = gradient_table(ref['bvalues'] / 1e6, bvecs=ref['directions'], big_delta=float(ref['Delta']),
+                          small_delta=float(ref['delta']), b0_threshold=0)
     fit = MapmriModel(gtab, radial_order=6, laplacian_regularization=False, positivity_constraint=False,
                       anisotropic_scaling=True, bval_threshold=1e4).fit(ref['signal'])
     u, rot, order = _dipy_to_ours({**{k: ref[k] for k in ref.files}, 'mu_mm': fit.mu, 'frame': fit.R})
