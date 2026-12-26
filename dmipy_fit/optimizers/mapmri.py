@@ -266,7 +266,10 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
                 if np.any(ev[:, 0] <= 1e-12 * ev[:, -1]):
                     raise ValueError("underdetermined: the unregularised design is rank deficient for a voxel's scale")
             c, l, e, g = _solve(Phi, basis.laplacian_matrix(order, U[sl]), E[sl][:, None, :], a, weight, constrain_e0)
-            Cs.append(c[:, 0]), Ls.append(l[:, 0]), Es.append(e[:, 0]), Gs.append(g[:, 0])
+            Cs.append(c[:, 0])
+            Ls.append(l[:, 0])
+            Es.append(e[:, 0])
+            Gs.append(g[:, 0])
         C, lam, edge, gcv = (np.concatenate(x) for x in (Cs, Ls, Es, Gs))
 
     def volume(x):

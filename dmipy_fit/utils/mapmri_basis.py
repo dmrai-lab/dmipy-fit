@@ -287,7 +287,7 @@ def _laplacian_templates(order):
     return np.array(B), np.array(exps)
 
 
-_TEMPLATES = {}
+_TEMPLATES: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
 
 def laplacian_matrix(order, scales):
