@@ -8,6 +8,8 @@ OccupancyGatedModel, the geometry is read from the base compartment's
 behaviour, where the factor hardcoded the cylinder value (4/d) for every
 compartment -- silently mis-scaling sphere (and plane) surface relaxivity.
 """
+from functools import partial
+
 import numpy as np
 import pytest
 
@@ -41,7 +43,7 @@ def _implied_sv_times_d(gated):
 
 
 @pytest.mark.parametrize('base_cls, coeff', [
-    (sphere_models.S4SphereGaussianPhaseApproximation, 6.0),
+    (partial(sphere_models.S4SphereGaussianPhaseApproximation, diffusion_constant=1.7e-9), 6.0),
     (sphere_models.S2SphereStejskalTannerApproximation, 6.0),
     (cylinder_models.C2CylinderStejskalTannerApproximation, 4.0),
     (plane_models.P2PlaneStejskalTannerApproximation, 2.0),
@@ -69,7 +71,7 @@ def test_explicit_surface_to_volume_bypasses_diameter():
     sv = 1.0 / 3e-6
     f = SurfaceRelaxivity(surface_to_volume=sv)
     gated = OccupancyGatedModel(
-        sphere_models.S4SphereGaussianPhaseApproximation(), [f])
+        sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9), [f])
     assert f.geometry is None       # binding skipped when surface_to_volume set
     acq = _scheme()
     E0 = np.asarray(gated(acq, diameter=D, surface_relaxivity=0.0))
@@ -85,7 +87,7 @@ def test_numpy_jax_parity_sphere_surface_relaxivity():
 
     f = SurfaceRelaxivity()
     gated = OccupancyGatedModel(
-        sphere_models.S4SphereGaussianPhaseApproximation(), [f])   # binds sphere
+        sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9), [f])   # binds sphere
     acq = _scheme()
     E_np = np.asarray(gated(acq, diameter=D, surface_relaxivity=RHO))
 
@@ -135,7 +137,7 @@ def test_intrasphere_factor_applies_and_varies_with_relaxivity():
     from dmipy_fit.signal_models.attenuation import IntraSphereSurfaceRelaxivity
     acq = _scheme()
     og = OccupancyGatedModel(
-        sphere_models.S4SphereGaussianPhaseApproximation(),
+        sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9),
         [IntraSphereSurfaceRelaxivity(gamma_shape=2.5, gamma_scale_diameter=1.2e-6)])
     assert 'surface_relaxivity' in og.parameter_names
     E0 = np.asarray(og(acq, diameter=D, surface_relaxivity=0.0))

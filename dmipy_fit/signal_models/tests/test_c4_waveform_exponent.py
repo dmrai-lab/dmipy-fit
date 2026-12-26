@@ -161,7 +161,7 @@ def test_huge_exponent_underflows_to_zero_not_nan():
     """A large axial diffusivity makes the kernel's constant factor underflow while its angular factor overflows;
     the direct call sums the exponent first and returns 0 (as it did), not 0 * inf = nan."""
     scheme = rotating_scheme()
-    signal = C4()(scheme, mu=[0.3, 0.5], lambda_par=0.5, diameter=DIAMETER)
+    signal = C4(diffusion_perpendicular=D)(scheme, mu=[0.3, 0.5], lambda_par=0.5, diameter=DIAMETER)
     assert np.all(np.isfinite(signal)) and np.all(signal >= 0)
 
 
@@ -187,7 +187,7 @@ def test_missing_kernel_input_is_refused_by_name(given):
     inputs = {"diameter": DIAMETER, "lambda_par": D}
     inputs.pop(given)
     with pytest.raises(ValueError, match=given):
-        C4().signal_lm(scheme, **inputs)
+        C4(diffusion_perpendicular=D).signal_lm(scheme, **inputs)
 
 
 def test_tensor_refuses_non_physical_inputs_by_name():
@@ -212,11 +212,11 @@ def test_a_row_does_not_depend_on_the_other_rows_of_the_scheme():
     both = AcquisitionScheme(Protocol([pgse.protocol[0], pte.protocol[0]], rows=[np.array([0]), np.array([1])]),
                              require_b0=False)
     kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
-    alone = C4()(pgse, **kw)[0]
-    together = C4()(both, **kw)
+    alone = C4(diffusion_perpendicular=D)(pgse, **kw)[0]
+    together = C4(diffusion_perpendicular=D)(both, **kw)
     assert abs(together[0] - alone) <= 4 * np.finfo(float).eps * alone
     # and the rotating row is still the played-waveform exponent, equal to the harmonic kernel's
-    kernel = C4().signal_lm(pte, diameter=DIAMETER, lambda_par=D)
+    kernel = C4(diffusion_perpendicular=D).signal_lm(pte, diameter=DIAMETER, lambda_par=D)
     assert np.all(np.isfinite(together)) and 0.0 < together[1] < 1.0
     assert kernel.shape[0] == 1
 
@@ -275,7 +275,7 @@ def test_a_played_waveform_row_without_pgse_timing_takes_the_waveform_kernel(cas
     """One x-directed refocused waveform (no scalar timing), fibre along z: the held-waveform exponent, whether the row
     is alone, beside a rotating row, or beside a PGSE row whose presence zero-fills this row's timing and strength."""
     scheme, rows = _timing_free_row_cases()[case]
-    got = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     expected = _held_waveform_value(_refocused_x(), 0, [0.0, 0.0, 1.0])
     assert np.all(np.isfinite(got))
     np.testing.assert_allclose(got[rows], expected, rtol=1e-10)
@@ -285,8 +285,8 @@ def test_a_played_waveform_row_without_pgse_timing_takes_the_waveform_kernel(cas
 def test_zero_filled_timing_is_not_pgse_in_the_mixed_protocol_and_pgse_row_keeps_its_value():
     both = _protocol(_refocused_x(), _pte(), _pgse())
     kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
-    alone = C4()(_pgse(), **kw)[0]
-    mixed = C4()(both, **kw)
+    alone = C4(diffusion_perpendicular=D)(_pgse(), **kw)[0]
+    mixed = C4(diffusion_perpendicular=D)(both, **kw)
     assert abs(mixed[2] - alone) <= 4 * np.finfo(float).eps * alone
     assert 0.0 < mixed[0] < 1.0 and 0.0 < mixed[1] < 1.0
 
@@ -308,7 +308,7 @@ def _exact_b0_cases():
 @pytest.mark.parametrize("case", list(_exact_b0_cases()))
 def test_exact_b0_rows_are_one_whatever_the_other_rows_and_their_timing(case):
     scheme = _exact_b0_cases()[case]
-    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
     zero = scheme.bvalues == 0
     assert zero.any()
     assert np.array_equal(got[zero], np.ones(zero.sum()))
@@ -320,7 +320,7 @@ def test_exact_b0_rows_are_one_without_the_waveform_kernel(case):
     """A diameter beyond the waveform kernel's guard (R >= 1 mm) leaves only the PGSE path: an exact b = 0 row is still
     exactly 1, with no timing to read (it raised TypeError or gave NaN there)."""
     scheme = _exact_b0_cases()[case]
-    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=3e-3)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=3e-3)
     zero = scheme.bvalues == 0
     assert np.array_equal(got[zero], np.ones(zero.sum()))
 
@@ -330,7 +330,7 @@ def test_the_multi_compartment_forward_matches_the_direct_call_on_the_same_rows(
     """The NumPy multi-compartment forward reads the same rows the same way (a lone C4: its attenuation)."""
     from dmipy_fit.core.modeling_framework import MultiCompartmentModel
     scheme = _exact_b0_cases()[case]
-    model = MultiCompartmentModel([C4()])
+    model = MultiCompartmentModel([C4(diffusion_perpendicular=D)])
     kw = {n: ([0.4, 0.3] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
           for n in model.parameter_names}
     kw = {n: v for n, v in kw.items() if 'partial_volume' not in n}
@@ -344,7 +344,7 @@ def test_the_multi_compartment_forward_matches_the_direct_call_on_the_same_rows(
 def test_the_multi_compartment_forward_takes_the_waveform_kernel_for_a_timing_free_row():
     from dmipy_fit.core.modeling_framework import MultiCompartmentModel
     scheme = _protocol(_refocused_x(), _pte(), _pgse())
-    model = MultiCompartmentModel([C4()])
+    model = MultiCompartmentModel([C4(diffusion_perpendicular=D)])
     kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
           for n in model.parameter_names}
     got = np.atleast_1d(model.simulate_signal(scheme, kw))
@@ -387,11 +387,11 @@ def test_a_waveform_that_contradicts_its_declared_timing_takes_the_waveform_kern
     """The review's refocused waveform declared with delta = 1 us, Delta = 2 us: the declared timing is not what it
     plays (the closed form gave 1.02e-7); the played waveform's signal is 0.688523760."""
     scheme = _declared(REVIEW_WAVEFORM, 5e-3, 1e-6, 2e-6)
-    direct = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    direct = C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     np.testing.assert_allclose(direct, 0.688523760, rtol=1e-6)
     np.testing.assert_allclose(direct, _held_waveform_value(scheme, 0, [0.0, 0.0, 1.0]), rtol=1e-10)
     from dmipy_fit.core.modeling_framework import MultiCompartmentModel
-    model = MultiCompartmentModel([C4()])
+    model = MultiCompartmentModel([C4(diffusion_perpendicular=D)])
     kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
           for n in model.parameter_names if 'partial_volume' not in n}
     np.testing.assert_allclose(np.atleast_1d(model.simulate_signal(scheme, kw)), 0.688523760, rtol=1e-6)
@@ -403,7 +403,7 @@ def test_a_played_waveform_that_is_its_declared_pgse_takes_the_kernel(mu):
     is a waveform row, so the held-waveform kernel, not the closed form (the two differ by the held-bin integral)."""
     w, delta, Delta = _pgse_lobes()
     scheme = _declared(w, 1e-3, delta, Delta)
-    got = C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
     kernel = _held_waveform_value(scheme, 0, axis_of(*mu))
     np.testing.assert_allclose(got, kernel, rtol=1e-10)
     assert abs(_closed_form(scheme, mu)[0] - got[0]) > 1e-6 * got[0]      # the two forms are told apart by this row
@@ -413,7 +413,7 @@ def test_a_built_pgse_scheme_still_takes_the_closed_form():
     """``from_pgse`` on its time grid (the lobes realised to a step: 9.97 ms for 10 ms): the closed form, to the bit."""
     scheme = AcquisitionScheme.from_pgse([0.0, 1e9, 3e9, 5e9], np.tile([1.0, 0.0, 0.0], (4, 1)), delta=0.01, Delta=0.03)
     mu = [0.4, 0.3]
-    got = C4()(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=mu, lambda_par=D, diameter=DIAMETER)
     expected = np.where(scheme.bvalues == 0, 1.0, _closed_form(scheme, mu))
     assert np.array_equal(got, expected)
 
@@ -423,7 +423,7 @@ def test_a_built_pgse_scheme_still_takes_the_closed_form():
 def test_a_waveform_whose_timing_is_declared_10_percent_off_takes_the_waveform_kernel(what, delta_factor, Delta_factor):
     w, delta, Delta = _pgse_lobes()
     scheme = _declared(w, 1e-3, delta * delta_factor, Delta * Delta_factor)
-    got = C4()(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
     np.testing.assert_allclose(got, _held_waveform_value(scheme, 0, axis_of(0.4, 0.3)), rtol=1e-10)
 
 
@@ -432,9 +432,9 @@ def test_a_contradicting_row_and_a_pgse_row_are_each_their_own_value():
     w, delta, Delta = _pgse_lobes()
     both = _protocol(_declared(REVIEW_WAVEFORM, 5e-3, 1e-6, 2e-6), _pgse())
     kw = dict(mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
-    got = C4()(both, **kw)
+    got = C4(diffusion_perpendicular=D)(both, **kw)
     np.testing.assert_allclose(got[0], 0.688523760, rtol=1e-6)
-    assert got[1] == C4()(_pgse(), **kw)[0]
+    assert got[1] == C4(diffusion_perpendicular=D)(_pgse(), **kw)[0]
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -481,7 +481,7 @@ def test_a_lookalike_of_a_pgse_takes_the_waveform_kernel(case):
     G[0, :, 0] = w
     scheme = AcquisitionScheme.from_waveform(G, LOOK_DT, [[1.0, 0.0, 0.0]], delta=0.01, Delta=0.03,
                                              allow_unrefocused=True)
-    got = C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    got = C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     np.testing.assert_allclose(got, _held_waveform_value(scheme, 0, [0.0, 0.0, 1.0]), rtol=1e-6)
 
 
@@ -513,8 +513,8 @@ def test_an_eight_sample_pgse_row_beside_a_fine_grid_sequence_is_bit_identical_t
     both = AcquisitionScheme.concatenate([coarse, fine])
     assert both._dt < coarse._dt / 5
     kw = dict(mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
-    alone = C4()(coarse, **kw)
-    assert np.array_equal(C4()(both, **kw)[:2], alone)
+    alone = C4(diffusion_perpendicular=D)(coarse, **kw)
+    assert np.array_equal(C4(diffusion_perpendicular=D)(both, **kw)[:2], alone)
     assert np.array_equal(alone, np.where(coarse.bvalues == 0, 1.0, _closed_form(coarse, [0.4, 0.3])))
 
 
@@ -564,12 +564,12 @@ def test_provenance_routes_the_rows_of_a_concatenated_scheme_and_of_the_composit
     both = AcquisitionScheme.concatenate([wf, _pgse_b0()])
     expected_wf = _held_waveform_value(wf, 1, [0.0, 0.0, 1.0])
     pgse = _pgse_b0()
-    expected_pgse = C4()(pgse, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)[1]
+    expected_pgse = C4(diffusion_perpendicular=D)(pgse, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)[1]
     assert abs(expected_wf - _closed_form(wf, [0.0, 0.0])[1]) > 1e-6          # the forms differ on this row
-    direct = C4()(both, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    direct = C4(diffusion_perpendicular=D)(both, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     np.testing.assert_allclose(direct[1], expected_wf, rtol=1e-10)
     assert direct[3] == expected_pgse
-    model = MultiCompartmentModel([C4()])
+    model = MultiCompartmentModel([C4(diffusion_perpendicular=D)])
     kw = {n: ([0.0, 0.0] if n.endswith('mu') else DIAMETER if n.endswith('diameter') else D)
           for n in model.parameter_names if 'partial_volume' not in n}
     composite = np.atleast_1d(model.simulate_signal(both, kw))
@@ -583,7 +583,7 @@ def test_a_family_that_is_neither_pgse_nor_a_waveform_is_refused_by_name():
     with pytest.raises(ValueError, match="mystery"):
         scheme.plays_waveform
     with pytest.raises(ValueError, match="mystery"):
-        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+        C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
 
 
 def test_a_scheme_with_a_waveform_and_no_provenance_is_refused():
@@ -595,7 +595,7 @@ def test_a_scheme_with_a_waveform_and_no_provenance_is_refused():
                  'oscillation_frequency', '_G', '_dt'):
         setattr(bare, name, getattr(scheme, name))
     with pytest.raises(TypeError, match="plays_waveform"):
-        C4()(bare, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+        C4(diffusion_perpendicular=D)(bare, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
 
 
 # ------------------------------------------------------------------------------------------------------------
@@ -620,8 +620,8 @@ def test_pruning_a_scheme_with_a_waveform_row_is_refused_by_name_not_rebuilt_as_
     # a PGSE scheme prunes as before, and its kept rows keep their value
     pgse = AcquisitionScheme.from_pgse([0.0, 1e9, 3e9], [[1.0, 0.0, 0.0]] * 3, delta=0.01, Delta=0.03)
     pruned = pgse.return_pruned_acquisition_scheme([int(pgse.shell_indices[2])])
-    full = C4()(pgse, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
-    np.testing.assert_allclose(C4()(pruned, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER), full[2:], rtol=1e-6)
+    full = C4(diffusion_perpendicular=D)(pgse, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER)
+    np.testing.assert_allclose(C4(diffusion_perpendicular=D)(pruned, mu=[0.4, 0.3], lambda_par=D, diameter=DIAMETER), full[2:], rtol=1e-6)
 
 
 def _designed_pgste():
@@ -639,11 +639,11 @@ def test_a_pgste_row_without_gradient_strength_is_refused_by_name_not_a_type_err
     scheme = _designed_pgste()
     assert list(scheme.row_family) == ['pgste'] * 2 and scheme.gradient_strengths is None
     with pytest.raises(ValueError, match=r"pgste row needs gradient strength and timing.*built as a waveform"):
-        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+        C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
 
 
 def test_a_pgse_row_that_declares_timing_and_strength_is_not_refused():
-    out = C4()(_pgse_b0(), mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+    out = C4(diffusion_perpendicular=D)(_pgse_b0(), mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
     assert out[0] == 1.0 and 0.0 < out[1] < 1.0
 
 
@@ -653,4 +653,4 @@ def test_a_sequence_with_no_family_is_refused_naming_the_missing_family():
     with pytest.raises(ValueError, match=r"has no family \(family=None\)"):
         scheme.plays_waveform
     with pytest.raises(ValueError, match=r"has no family \(family=None\)"):
-        C4()(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)
+        C4(diffusion_perpendicular=D)(scheme, mu=[0.0, 0.0], lambda_par=D, diameter=DIAMETER)

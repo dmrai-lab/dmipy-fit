@@ -107,26 +107,26 @@ FORWARDS = {
     # NumPy, the compartments
     "G3.__call__": (lambda s: gm.G3TemporalZeppelin()(s, mu=MU, lambda_par=1.7e-9, lambda_inf=0.6e-9, A=2e-12),
                     ["waveform", "legacy"]),
-    "C4.__call__": (lambda s: cm.C4CylinderGaussianPhaseApproximation()(s, mu=MU, lambda_par=1.7e-9,
+    "C4.__call__": (lambda s: cm.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)(s, mu=MU, lambda_par=1.7e-9,
                                                                         diameter=4e-6), ["waveform", "legacy"]),
-    "C4.__call__(use_jax)": (lambda s: cm.C4CylinderGaussianPhaseApproximation()(
+    "C4.__call__(use_jax)": (lambda s: cm.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)(
         s, mu=MU, lambda_par=1.7e-9, diameter=4e-6, use_jax=True), ["waveform", "legacy"]),
     "X1NEXI.__call__": (lambda s: em.X1NEXI()(s, f=0.6, D_i=2e-9, D_e=1e-9, t_ex=0.05), ["legacy"]),
     # NumPy, the composites
     "mcm.G3": (_simulate(lambda: _mcm(gm.G3TemporalZeppelin())), ["waveform", "legacy"]),
     "mcm.G3+ball": (_simulate(lambda: _mcm(gm.G3TemporalZeppelin(), gm.G1Ball())), ["waveform"]),
-    "mcm.C4": (_simulate(lambda: _mcm(cm.C4CylinderGaussianPhaseApproximation())), ["waveform", "legacy"]),
+    "mcm.C4": (_simulate(lambda: _mcm(cm.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9))), ["waveform", "legacy"]),
     "karger.ball_ball": (_simulate(_karger(gm.G1Ball, gm.G1Ball)), ["waveform", "legacy"]),
     "karger.stick_zeppelin": (_simulate(_karger(cm.C1Stick, gm.G2Zeppelin)), ["waveform", "legacy"]),
-    "karger.sphere_ball": (_simulate(_karger(sm.S4SphereGaussianPhaseApproximation, gm.G1Ball)), ["waveform"]),
+    "karger.sphere_ball": (_simulate(_karger(lambda: sm.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9), gm.G1Ball)), ["waveform"]),
     "karger.g3_ball": (_simulate(_karger(gm.G3TemporalZeppelin, gm.G1Ball)), ["waveform"]),
     # JAX, the forwards build_mc_forward_fn compiles
     "jax.G3": (_jax_forward(lambda: _mcm(gm.G3TemporalZeppelin())), ["waveform", "legacy"]),
-    "jax.C4": (_jax_forward(lambda: _mcm(cm.C4CylinderGaussianPhaseApproximation())), ["waveform", "legacy"]),
-    "jax.S4(pgse)": (_jax_forward(lambda: _mcm(sm.S4SphereGaussianPhaseApproximation())), ["legacy"]),
+    "jax.C4": (_jax_forward(lambda: _mcm(cm.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9))), ["waveform", "legacy"]),
+    "jax.S4(pgse)": (_jax_forward(lambda: _mcm(sm.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9))), ["legacy"]),
     "jax.karger.ball_ball": (_jax_forward(_karger(gm.G1Ball, gm.G1Ball)), ["waveform", "legacy"]),
     "jax.karger.stick_zeppelin": (_jax_forward(_karger(cm.C1Stick, gm.G2Zeppelin)), ["waveform", "legacy"]),
-    "jax.karger.sphere_ball": (_jax_forward(_karger(sm.S4SphereGaussianPhaseApproximation, gm.G1Ball)),
+    "jax.karger.sphere_ball": (_jax_forward(_karger(lambda: sm.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9), gm.G1Ball)),
                                ["legacy"]),
 }
 

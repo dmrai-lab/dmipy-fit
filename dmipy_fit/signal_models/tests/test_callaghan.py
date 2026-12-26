@@ -20,7 +20,7 @@ def test_RTAP_to_diameter_callaghan(samples=10000):
     scheme = acquisition_scheme_from_qvalues(qvals_perp, n_perp, delta, Delta)
 
     callaghan = cylinder_models.C3CylinderCallaghanApproximation(
-        mu=mu, lambda_par=lambda_par, diameter=diameter)
+        diffusion_perpendicular=1.7e-9, mu=mu, lambda_par=lambda_par, diameter=diameter)
 
     E_callaghan = callaghan(scheme)
 
@@ -92,7 +92,7 @@ def test_RTPP_to_length_callaghan(samples=1000):
     n_perp = np.tile(np.r_[1., 0., 0.], (samples, 1))
     scheme = acquisition_scheme_from_qvalues(qvals_perp, n_perp, delta, Delta)
 
-    plane = plane_models.P3PlaneCallaghanApproximation(diameter=length)
+    plane = plane_models.P3PlaneCallaghanApproximation(diffusion_constant=1.7e-9, diameter=length)
     E_callaghan = plane(scheme)
 
     rtpp_callaghan = 2 * np.trapezoid(E_callaghan, x=qvals_perp)
@@ -116,7 +116,7 @@ def test_callaghan_plane_profile_narrow_pulse_not_restricted(samples=100):
     # needed to increase the number of roots and functions to approximate
     # the gaussian function.
     callaghan = plane_models.P3PlaneCallaghanApproximation(
-        diameter=length, number_of_roots=50)
+        diffusion_constant=1.7e-9, diameter=length, number_of_roots=50)
 
     E_callaghan = callaghan(scheme)
     E_free_diffusion = np.exp(-scheme.bvalues * diffusion_perpendicular)

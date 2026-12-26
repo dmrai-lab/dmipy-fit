@@ -46,7 +46,7 @@ def test_pgse_path_bit_identical():
     """PGSE scheme through __call__ gives exactly the Gaussian phase of the gradient."""
     delta, Delta, diam = 0.02, 0.04, 10e-6
     scheme = _pgse_scheme_fixed(n_m=15, delta=delta, Delta=Delta)
-    s4 = S4SphereGaussianPhaseApproximation(diameter=diam)
+    s4 = S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9, diameter=diam)
 
     E_new = s4(scheme)
 
@@ -224,7 +224,7 @@ def test_ogse_mixed_scheme():
         gradient_duration=0.04)
     mixed = AcquisitionScheme.concatenate([pgse, ogse])
 
-    s4 = S4SphereGaussianPhaseApproximation(diameter=10e-6)
+    s4 = S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9, diameter=10e-6)
     E = s4(mixed)
 
     assert E.shape == (7,), f"Expected (7,), got {E.shape}"

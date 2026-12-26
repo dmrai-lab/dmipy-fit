@@ -103,7 +103,8 @@ def test_two_axes_and_derivatives_at_and_between_nodes():
 
 def test_cylinder_separable_axial_diffusivity():
     scheme = _scheme()
-    cylinder = C5CylinderMatrixMethod(n_modes=4)
+    cylinder = C5CylinderMatrixMethod(
+        diffusion_perpendicular=CONSTANTS['water_in_axons_diffusion_constant'], n_modes=4)
     orientation = [0.65, 0.1]
     table = tabulate_compartment(cylinder, scheme, axes={"diameter": (4e-6, 8e-6)},
                                  fixed={"mu": orientation}, separable={"lambda_par": (1e-9, 3e-9)},
@@ -203,9 +204,9 @@ def test_axcaliber_type_cylinder_and_ball():
     separations = np.repeat(np.linspace(0.012, 0.075, 8), 16)
     scheme = acquisition_scheme_from_gradient_strengths(
         strengths, np.tile([1., 0., 0.], (128, 1)), 0.006, separations, b0_threshold=0.)
-    cylinder = C5CylinderMatrixMethod(n_modes=6)
-    ball = G1Ball()
     diffusivity = CONSTANTS['water_in_axons_diffusion_constant']
+    cylinder = C5CylinderMatrixMethod(diffusion_perpendicular=diffusivity, n_modes=6)
+    ball = G1Ball()
     fixed = {"mu": [0., 0.], "lambda_par": diffusivity}
     diameter_range = (1e-6, 11e-6)
     error = 1e-4
@@ -226,7 +227,7 @@ def test_axcaliber_type_cylinder_and_ball():
     ball_signal = ball(scheme, lambda_iso=ball_diffusivity)
     diameter = np.linspace(*diameter_range, 11)
     cylinder_signals = np.array([cylinder(scheme, diameter=d, **fixed) for d in diameter])
-    default_cylinder = C5CylinderMatrixMethod()
+    default_cylinder = C5CylinderMatrixMethod(diffusion_perpendicular=diffusivity)
     check_indices = (0, len(diameter) // 2, len(diameter) - 1)
     before = perf_counter()
     default_signals = np.array([default_cylinder(scheme, diameter=diameter[i], **fixed) for i in check_indices])

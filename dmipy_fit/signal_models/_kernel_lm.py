@@ -76,6 +76,20 @@ def require_set(value, name, owner):
     return x
 
 
+def require_stated_diffusivity(value, argument, owner, example='1.7e-9'):
+    """``value`` in m^2/s, or a ``TypeError`` naming the required constructor ``argument`` of ``owner``.
+
+    A restricted compartment's intra-pore diffusivity is a tissue constant: the model
+    takes it only when the caller states it, never from a built-in default, so a script
+    that forgets the argument stops with the argument's name instead of silently
+    assuming one tissue's diffusivity for another's."""
+    if value is None:
+        raise TypeError(
+            f"{owner} requires {argument} in m^2/s, "
+            f"for example {owner}({argument}={example})")
+    return value
+
+
 def require_diffusivity(value, name, owner):
     """``value`` itself (a scalar or an array of diffusivities, m^2/s) once every entry is a finite, non-negative number;
     otherwise a ``ValueError`` naming the parameter ``name`` of ``owner``. A negative diffusivity makes ``exp(-b D)``

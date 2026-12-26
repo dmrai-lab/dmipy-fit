@@ -11,6 +11,9 @@ This is the "cover our bases" test: it is registry-driven so the combinatorial
 space is explicit and extensible. See the module-level registries below; the
 compatibility rules they encode come from the model/scheme/framework mapping.
 """
+
+from typing import Any, Callable
+
 import numpy as np
 import pytest
 
@@ -66,10 +69,30 @@ SCHEME_VARIANTS = {
         {'bvalues', 'gradient_directions'}),
 }
 
+def _s3():
+    return sphere_models.S3SphereCallaghanApproximation(diffusion_constant=1.7e-9)
+
+
+def _s4():
+    return sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)
+
+
+def _c3():
+    return cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)
+
+
+def _c4():
+    return cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)
+
+
+def _p3():
+    return plane_models.P3PlaneCallaghanApproximation(diffusion_constant=1.7e-9)
+
+
 # ---------------------------------------------------------------------------
 # Leaf compartments: name -> (factory, required-param set, isotropic?, model_type)
 # ---------------------------------------------------------------------------
-LEAF_COMPARTMENTS = {
+LEAF_COMPARTMENTS: dict[str, tuple[Callable[[], Any], set[str], bool, str]] = {
     'S1Dot': (sphere_models.S1Dot, set(), True, 'CompartmentModel'),
     'G1Ball': (gaussian_models.G1Ball, {'bvalues'}, True, 'CompartmentModel'),
     'C1Stick': (cylinder_models.C1Stick,
@@ -78,9 +101,9 @@ LEAF_COMPARTMENTS = {
                    {'bvalues', 'gradient_directions'}, False, 'CompartmentModel'),
     'S2Sphere': (sphere_models.S2SphereStejskalTannerApproximation,
                  {'qvalues'}, True, 'CompartmentModel'),
-    'S3Sphere': (sphere_models.S3SphereCallaghanApproximation,
+    'S3Sphere': (_s3,
                  {'qvalues', 'tau'}, True, 'CompartmentModel'),
-    'S4Sphere': (sphere_models.S4SphereGaussianPhaseApproximation,
+    'S4Sphere': (_s4,
                  {'gradient_strengths', 'delta', 'Delta'}, True, 'CompartmentModel'),
     'G3TemporalZeppelin': (gaussian_models.G3TemporalZeppelin,
                            {'bvalues', 'gradient_directions', 'delta', 'Delta'},
@@ -88,15 +111,15 @@ LEAF_COMPARTMENTS = {
     'C2Cylinder': (cylinder_models.C2CylinderStejskalTannerApproximation,
                    {'bvalues', 'gradient_directions', 'qvalues'}, False,
                    'CompartmentModel'),
-    'C3Cylinder': (cylinder_models.C3CylinderCallaghanApproximation,
+    'C3Cylinder': (_c3,
                    {'bvalues', 'gradient_directions', 'qvalues', 'tau'}, False,
                    'CompartmentModel'),
-    'C4Cylinder': (cylinder_models.C4CylinderGaussianPhaseApproximation,
+    'C4Cylinder': (_c4,
                    {'bvalues', 'gradient_directions', 'gradient_strengths',
                     'delta', 'Delta'}, False, 'CompartmentModel'),
     'P2Plane': (plane_models.P2PlaneStejskalTannerApproximation,
                 {'qvalues'}, True, 'NMRModel'),
-    'P3Plane': (plane_models.P3PlaneCallaghanApproximation,
+    'P3Plane': (_p3,
                 {'qvalues', 'tau'}, True, 'NMRModel'),
 }
 
@@ -209,7 +232,7 @@ def test_dd2poisson_wraps_anisotropic_compartment():
     """Regression: DD2Poisson's mean-diameter param was named 'mu' and collided
     with the fibre orientation. Renamed to 'mean_diameter' -> Poisson now works
     on an oriented compartment and pins the correct fibre axis."""
-    pd = DD2PoissonDistributed(models=[cylinder_models.C3CylinderCallaghanApproximation()])
+    pd = DD2PoissonDistributed(models=[cylinder_models.C3CylinderCallaghanApproximation(diffusion_perpendicular=1.7e-9)])
     assert 'DD2Poisson_1_mean_diameter' in pd.parameter_names
     assert pd.mu_param == 'C3CylinderCallaghanApproximation_1_mu'   # fibre axis
     mc = MultiCompartmentModel(models=[pd])
@@ -222,8 +245,8 @@ def test_dd2poisson_wraps_anisotropic_compartment():
 def test_dd1gamma_isotropic_and_anisotropic():
     """Gamma distribution over an isotropic (sphere) and an anisotropic
     (cylinder) compartment both construct and simulate."""
-    for base in (sphere_models.S4SphereGaussianPhaseApproximation(),
-                 cylinder_models.C4CylinderGaussianPhaseApproximation()):
+    for base in (sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9),
+                 cylinder_models.C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=1.7e-9)):
         gd = DD1GammaDistributed(models=[base])
         mc = MultiCompartmentModel(models=[gd])
         sig = np.asarray(mc.simulate_signal(
@@ -235,7 +258,7 @@ def test_dd1gamma_isotropic_and_anisotropic():
 def test_occupancy_gated_can_wrap_a_distributed_model():
     """Relaxation on a distributed/dispersed bundle is valid (scalar factor)."""
     og = OccupancyGatedModel(
-        DD1GammaDistributed(models=[sphere_models.S4SphereGaussianPhaseApproximation()]),
+        DD1GammaDistributed(models=[sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9)]),
         [TransverseRelaxation()])
     assert 'T2' in [n.rsplit('_', 1)[-1] for n in og.parameter_names]
 
@@ -247,10 +270,10 @@ def test_surface_relaxivity_requires_a_size():
     with pytest.raises(ValueError, match="surface-to-volume"):
         OccupancyGatedModel(gaussian_models.G1Ball(), [SurfaceRelaxivity()])
     # with a diameter (sphere) or explicit S/V it is fine:
-    OccupancyGatedModel(sphere_models.S4SphereGaussianPhaseApproximation(),
+    OccupancyGatedModel(sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9),
                         [SurfaceRelaxivity()])
     OccupancyGatedModel(gaussian_models.G1Ball(),
                         [SurfaceRelaxivity(surface_to_volume=1e6)])
     # gamma-averaged closed form (paper) on a bare sphere is fine:
-    OccupancyGatedModel(sphere_models.S4SphereGaussianPhaseApproximation(),
+    OccupancyGatedModel(sphere_models.S4SphereGaussianPhaseApproximation(diffusion_constant=1.7e-9),
                         [IntraSphereSurfaceRelaxivity()])

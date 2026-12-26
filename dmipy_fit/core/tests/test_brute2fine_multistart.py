@@ -34,6 +34,7 @@ from dmipy_fit.signal_models.gaussian_models import G1Ball
 DIAMETER = 'C4CylinderGaussianPhaseApproximation_1_diameter'
 LAMBDA_ISO = 'G1Ball_1_lambda_iso'
 LAMBDA_PAR = 1.7e-9
+D_PERP = 1.7e-9  # the transverse diffusivity the cylinder defaulted to before it became required
 FRACTION = 0.65
 BOUND_WARNING = 'bound of the parameter range'
 
@@ -60,7 +61,7 @@ def scheme():
 
 @pytest.fixture()
 def model():
-    cylinder = C4CylinderGaussianPhaseApproximation()
+    cylinder = C4CylinderGaussianPhaseApproximation(diffusion_perpendicular=D_PERP)
     ball = G1Ball()
     model = MultiCompartmentModel([cylinder, ball])
     model.set_fixed_parameter(

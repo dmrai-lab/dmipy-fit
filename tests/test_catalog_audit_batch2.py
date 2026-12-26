@@ -128,7 +128,7 @@ def test_e1_restricted_part_equals_callaghan_eq3():
     q = np.asarray(scheme.qvalues)
     ref = np.array([_callaghan_cylinder_perp(qq, diam / 2, DA, 0.03)
                     for qq in q])
-    e = rm.charmed()(scheme, **{
+    e = rm.charmed(diffusion_perpendicular=1.7e-9)(scheme, **{
         "C3CylinderCallaghanApproximation_1_mu": [0.0, 0.0],
         "C3CylinderCallaghanApproximation_1_lambda_par": 1.5e-9,
         "C3CylinderCallaghanApproximation_1_diameter": diam,
@@ -149,7 +149,7 @@ def test_e1_composite_is_population_weighted_hindered_plus_restricted():
     er = np.array([_callaghan_cylinder_perp(qq, diam / 2, DA, 0.03)
                    for qq in q])
     eh = np.exp(-scheme.bvalues * lpar * (1 - fr))
-    e = rm.charmed()(scheme, **{
+    e = rm.charmed(diffusion_perpendicular=1.7e-9)(scheme, **{
         "C3CylinderCallaghanApproximation_1_mu": [0.0, 0.0],
         "C3CylinderCallaghanApproximation_1_lambda_par": lpar,
         "C3CylinderCallaghanApproximation_1_diameter": diam,
@@ -207,7 +207,7 @@ def test_e2_gamma_distributed_restricted_signal_matches_eq4_eq5():
     scheme = _scheme(b=(1e9, 3e9), per_shell=30, delta=5e-4, Delta=0.03)
     alpha, beta, mu = 4.0, 0.6e-6, [0.6, 0.4]
     ref = _gamma_cylinder_reference(scheme, mu, 1.5e-9, alpha, beta, 0.03)
-    e = rm.axcaliber()(scheme, **{
+    e = rm.axcaliber(diffusion_perpendicular=1.7e-9)(scheme, **{
         _G + "C3CylinderCallaghanApproximation_1_mu": mu,
         _G + "C3CylinderCallaghanApproximation_1_lambda_par": 1.5e-9,
         _G + "DD1Gamma_1_alpha": alpha, _G + "DD1Gamma_1_beta": beta,
@@ -224,8 +224,8 @@ def test_e2_hindered_part_is_stejskal_tanner_with_a_free_dh():
     lambda_perp is a free parameter of the factory.
     """
     scheme = _perp_scheme()
-    assert "G2Zeppelin_1_lambda_perp" in rm.axcaliber().parameter_names
-    e = rm.axcaliber()(scheme, **{
+    assert "G2Zeppelin_1_lambda_perp" in rm.axcaliber(diffusion_perpendicular=1.7e-9).parameter_names
+    e = rm.axcaliber(diffusion_perpendicular=1.7e-9)(scheme, **{
         _G + "C3CylinderCallaghanApproximation_1_mu": [0.0, 0.0],
         _G + "C3CylinderCallaghanApproximation_1_lambda_par": 1.5e-9,
         _G + "DD1Gamma_1_alpha": 4.0, _G + "DD1Gamma_1_beta": 0.6e-6,
@@ -250,7 +250,7 @@ def test_e3_restricted_and_hindered_share_one_orientation():
 
     Prediction: the factory has a single orientation parameter.
     """
-    mus = [n for n in rm.active_ax().parameter_names if n.endswith("_mu")]
+    mus = [n for n in rm.active_ax(diffusion_perpendicular=1.7e-9).parameter_names if n.endswith("_mu")]
     assert len(mus) == 1, mus
 
 
@@ -264,12 +264,12 @@ def test_e3_extra_axonal_perpendicular_diffusivity_is_tortuous():
     fractions (0.4, 0.4, 0.2) the signal is 0.4 E_cyl (Eq. 3) + 0.4 exp(-b
     d_par 0.5) + 0.2 exp(-b 3e-9) to atol 1e-9 (the cylinder is Eq. 3 as in E1).
     """
-    names = rm.active_ax().parameter_names
+    names = rm.active_ax(diffusion_perpendicular=1.7e-9).parameter_names
     assert "G2Zeppelin_1_lambda_perp" not in names
     assert "G2Zeppelin_1_lambda_par" not in names
     scheme = _perp_scheme(b=(3e9,), per_shell=4)
     lpar, diam = 1.5e-9, 3e-6
-    e = rm.active_ax()(scheme, **{
+    e = rm.active_ax(diffusion_perpendicular=1.7e-9)(scheme, **{
         _C + "mu": [0.0, 0.0], _C + "lambda_par": lpar, _C + "diameter": diam,
         "partial_volume_0": 0.4, "partial_volume_1": 0.4,
         "partial_volume_2": 0.2})
@@ -285,7 +285,7 @@ def test_e3_csf_ball_is_fixed_at_free_water_diffusivity():
 
     Prediction: no free ball diffusivity.
     """
-    assert "G1Ball_1_lambda_iso" not in rm.active_ax().parameter_names
+    assert "G1Ball_1_lambda_iso" not in rm.active_ax(diffusion_perpendicular=1.7e-9).parameter_names
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +301,7 @@ def test_f1_is_sphere_plus_stick_plus_ball():
     Prediction: agreement to atol 1e-4 with a PGSE scheme.
     """
     scheme = _scheme(b=(0.5e9, 1.5e9, 3e9), per_shell=8)
-    model = rm.verdict()
+    model = rm.verdict(diffusion_constant=1.7e-9)
     d_s = model.models[0].diffusion_constant
     diam, dv, de, mu = 12e-6, 6e-9, 1.8e-9, [0.8, 1.1]
     fs, fv, fe = 0.3, 0.2, 0.5

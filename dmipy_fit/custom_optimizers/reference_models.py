@@ -364,7 +364,7 @@ def mcsmt():
 # E. Cylinder / axon-diameter models
 # ===========================================================================
 
-def charmed():
+def charmed(*, diffusion_perpendicular):
     """CHARMED: Callaghan cylinder (restricted) + tortuous Zeppelin (hindered).
 
     Orientation and lambda_par shared; uses C3 Callaghan solution
@@ -374,9 +374,11 @@ def charmed():
     readable (abstract only), so the tortuosity link D_h_perp = D_par
     (1 - f_r) and the shared parallel diffusivity are unverified.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Assaf & Basser 2005, NeuroImage 27, doi:10.1016/j.neuroimage.2005.03.042
     """
-    cyl  = C3CylinderCallaghanApproximation()
+    cyl  = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
     zepp = G2Zeppelin()
     mcm  = MultiCompartmentModel([cyl, zepp])
     mcm.set_tortuous_parameter(
@@ -392,7 +394,7 @@ def charmed():
     return mcm
 
 
-def axcaliber():
+def axcaliber(*, diffusion_perpendicular):
     """AxCaliber: Gamma-distributed Callaghan cylinders + Zeppelin.
 
     Estimates the axon size distribution (α, β of the Gamma distribution of
@@ -401,10 +403,13 @@ def axcaliber():
     times. The hindered diffusivity D_h is free (Eq. 2, perpendicular to the
     axons) and the intra-axonal diffusivity is fixed.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Assaf, Blumenfeld-Katzir, Yovel & Basser 2008, MRM 59
     doi:10.1002/mrm.21577
     """
-    gamma_cyl = DD1GammaDistributed([C3CylinderCallaghanApproximation()])
+    cyl = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
+    gamma_cyl = DD1GammaDistributed([cyl])
     mcm = MultiCompartmentModel([gamma_cyl, G2Zeppelin()])
     mcm.set_equal_parameter(
         'DD1GammaDistributed_1_C3CylinderCallaghanApproximation_1_mu',
@@ -413,7 +418,7 @@ def axcaliber():
     return mcm
 
 
-def active_ax():
+def active_ax(*, diffusion_perpendicular):
     """ActiveAx: single-diameter Callaghan cylinder + tortuous Zeppelin + CSF Ball.
 
     Orientationally invariant indices of axon diameter and density. The
@@ -425,11 +430,13 @@ def active_ax():
     not included. Primary source read as abstract only; the model structure is
     from Dyrby et al. 2013 and Sepehrband et al. 2016.
 
+    diffusion_perpendicular is the required cylinder diffusivity across the axis in m^2/s.
+
     Alexander et al. 2010, NeuroImage 52
     doi:10.1016/j.neuroimage.2010.05.043
     """
-    mcm = MultiCompartmentModel([
-        C3CylinderCallaghanApproximation(), G2Zeppelin(), G1Ball()])
+    cyl = C3CylinderCallaghanApproximation(diffusion_perpendicular=diffusion_perpendicular)
+    mcm = MultiCompartmentModel([cyl, G2Zeppelin(), G1Ball()])
     mcm.set_tortuous_parameter(          # tortuosity before set_equal
         'G2Zeppelin_1_lambda_perp',
         'C3CylinderCallaghanApproximation_1_lambda_par',
@@ -449,7 +456,7 @@ def active_ax():
 # F. Soma / sphere models (gray matter and cancer)
 # ===========================================================================
 
-def verdict():
+def verdict(*, diffusion_constant):
     """VERDICT: Sphere (cell body) + Stick (membrane/vascular) + Ball (EES).
 
     Designed for tumour microstructure; sphere diameter and intra-cellular
@@ -459,11 +466,15 @@ def verdict():
     averaged (tumour tissue is isotropic) are unverified. Here the stick has
     an orientation and a free diffusivity.
 
+    diffusion_constant is the required intra-cellular (soma sphere) diffusivity
+    in m^2/s; the paper's value is unverified, so the caller states it.
+
     Panagiotaki et al. 2014, Cancer Research 74
     doi:10.1158/0008-5472.can-13-2511
     """
     return MultiCompartmentModel([
-        S4SphereGaussianPhaseApproximation(), C1Stick(), G1Ball()])
+        S4SphereGaussianPhaseApproximation(diffusion_constant=diffusion_constant),
+        C1Stick(), G1Ball()])
 
 
 def sandi():
@@ -738,17 +749,23 @@ def wmti():
     return mcm
 
 
-def mte_impulsed():
+def mte_impulsed(*, diffusion_constant):
     """MTE-IMPULSED: IMPULSED with per-compartment T2 relaxation.
 
     Joint estimation of cell diameter, intra/extra-cellular T2, and volume
-    fractions from multi-TE OGSE/PGSE data.  D_in left free (unlike single-TE
-    IMPULSED) to allow joint diffusion-relaxation estimation.  Validated in
-    five tumour models (brain, breast, prostate, melanoma, colon).
+    fractions from multi-TE OGSE/PGSE data.  Validated in five tumour models
+    (brain, breast, prostate, melanoma, colon).
+
+    diffusion_constant is the required intra-cellular (soma sphere) diffusivity
+    in m^2/s. Unlike single-TE IMPULSED it is not fixed at the paper's value
+    here: the caller states it, and making it a fitted parameter instead is an
+    open modelling decision (the sphere compartment carries no free diffusivity).
 
     Jiang, Xu, Li, Gore & Does 2025, Magnetic Resonance in Medicine
     doi:10.1002/mrm.30254
     """
-    soma  = OccupancyGatedModel(S4SphereGaussianPhaseApproximation(), [TransverseRelaxation()])
+    soma  = OccupancyGatedModel(
+        S4SphereGaussianPhaseApproximation(diffusion_constant=diffusion_constant),
+        [TransverseRelaxation()])
     extra = OccupancyGatedModel(G1Ball(), [TransverseRelaxation()])
     return MultiCompartmentModel([soma, extra])   # per-compartment T2 via the T2 factors

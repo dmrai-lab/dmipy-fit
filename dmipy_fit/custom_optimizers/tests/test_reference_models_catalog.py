@@ -9,6 +9,9 @@ import pytest
 
 from dmipy_fit.custom_optimizers import reference_models as rm
 
+CYLINDER_FACTORIES = ("charmed", "axcaliber", "active_ax")
+SOMA_FACTORIES = ("verdict", "mte_impulsed")
+
 FACTORIES = sorted(
     n for n in dir(rm)
     if not n.startswith('_') and callable(getattr(rm, n))
@@ -22,10 +25,27 @@ def test_catalog_nonempty():
 
 @pytest.mark.parametrize("name", FACTORIES)
 def test_reference_model_constructs(name):
-    model = getattr(rm, name)()
+    kwargs = {}
+    if name in CYLINDER_FACTORIES:
+        kwargs["diffusion_perpendicular"] = 1.7e-9
+    if name in SOMA_FACTORIES:
+        kwargs["diffusion_constant"] = 1.7e-9
+    model = getattr(rm, name)(**kwargs)
     # a configured MultiCompartment(-spherical-mean) model exposes parameter_names
     assert hasattr(model, 'parameter_names')
     assert len(model.parameter_names) >= 1, (name, model.parameter_names)
+
+
+@pytest.mark.parametrize("name", CYLINDER_FACTORIES)
+def test_reference_cylinder_requires_and_uses_diffusion_perpendicular(name):
+    factory = getattr(rm, name)
+    with pytest.raises(TypeError, match="diffusion_perpendicular"):
+        factory()
+
+    diffusivity = 1.2e-9
+    compartment = factory(diffusion_perpendicular=diffusivity).models[0]
+    cylinder = compartment.models[0] if name == "axcaliber" else compartment
+    assert cylinder.diffusion_perpendicular == diffusivity
 
 
 import inspect
