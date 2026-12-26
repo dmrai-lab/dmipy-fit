@@ -89,3 +89,24 @@ def test_c4_watson_in_jax_has_finite_gradients_also_where_b_lambda_par_equals_be
         vector = jnp.array(_vector(mc, 0.25, lambda_par, diameter))
         grad = jax.grad(lambda p: jnp.sum(fn(p)))(vector)
         assert jnp.isfinite(grad).all(), lambda_par
+
+
+@pytest.mark.parametrize('b', [42.8e9, 123.5e9])
+def test_watson_stick_and_zeppelin_in_jax_use_the_closed_form_at_strong_b(b):
+    """The jax harmonics of a stick and a zeppelin were the ten-sample fit; they are now the closed form of the numpy
+    models, so the two agree to 1e-3 where the ten samples were off by 0.01 to 0.05."""
+    from dmipy_fit.signal_models.cylinder_models import C1Stick
+    from dmipy_fit.signal_models.gaussian_models import G2Zeppelin
+    scheme = acquisition_scheme_from_bvalues(
+        np.array([0.0, b, b, b]), np.array([[0, 0, 1.], [0, 0, 1.], [1, 0, 0.], [1, 0, 1.]]) / np.array(
+            [1, 1, 1, np.sqrt(2)])[:, None], DELTA, BIG_DELTA)
+    for model, extra in ((C1Stick(), {}), (G2Zeppelin(), {'lambda_perp': 0.2e-9})):
+        mc = MultiCompartmentModel([SD1WatsonDistributed([model])])
+        names = type(model).__name__
+        kwargs = {PREFIX + 'SD1Watson_1_mu': np.array([0.0, 0.0]), PREFIX + 'SD1Watson_1_odi': 0.25,
+                  PREFIX + names + '_1_lambda_par': 1.7e-9}
+        kwargs.update({PREFIX + names + '_1_' + k: v for k, v in extra.items()})
+        vector = mc.parameters_to_parameter_vector(**kwargs)
+        expected = mc.simulate_signal(scheme, vector)
+        got = np.asarray(build_mc_forward_fn(mc, scheme)(jnp.array(vector)))
+        assert_allclose(got, expected, rtol=0, atol=1e-3, err_msg=names)

@@ -7,7 +7,8 @@ from typing import Any
 import numpy as np
 
 from . import distributions
-from ..core.signal_model_properties import AnisotropicSignalModelProperties
+from ..core.signal_model_properties import (
+    AnisotropicSignalModelProperties, largest_diffusivity, zonal_harmonics_by_quadrature)
 from ..signal_models._kernel_lm import even_order
 from ..utils import utils
 from ..utils.sh_analytical import MIN_TRUNCATION_TOLERANCE, watson_sh_stable, watson_truncation_bound
@@ -380,6 +381,13 @@ class DistributedModel:
         orientations.
         """
         return copy.copy(self)
+
+    def _quadrature_rotational_harmonics(self, acquisition_scheme, kwargs):
+        """The harmonics of this model's signal along z (``kwargs`` pin its axis): Gauss-Legendre in cos(theta) over
+        as many angles as the kernel's width asks (``zonal_harmonics_by_quadrature``)."""
+        return zonal_harmonics_by_quadrature(
+            lambda rh_scheme: self(rh_scheme, **kwargs), acquisition_scheme, type(self).__name__,
+            diffusivity=largest_diffusivity(kwargs))
 
     def _set_required_acquisition_parameters(self):
         self._required_acquisition_parameters = []
@@ -864,23 +872,9 @@ class BundleModel(DistributedModel, AnisotropicSignalModelProperties):
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        rh_scheme.rotational_harmonics_scheme = rh_scheme
         for param in self.mu_params:
             kwargs.update({param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
@@ -962,27 +956,10 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        rh_scheme.rotational_harmonics_scheme = rh_scheme
-        # Isotropic distributed compartments (e.g. a Gamma-distributed sphere)
-        # have no orientation parameter, so mu_param is never set. Their signal
-        # is orientation-independent -> the RH kernel is the l=0 term and no mu
-        # needs fixing. Only pin the fibre axis when an orientation exists.
+        # Isotropic distributed compartments have no orientation parameter: only pin the fibre axis when one exists.
         if getattr(self, 'mu_param', None) is not None:
             kwargs.update({self.mu_param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class SD2BinghamDistributed(DistributedModel,
@@ -1133,26 +1110,13 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         return {name: [0., 0.] for name, kind in model.parameter_types.items() if kind == 'orientation'}
 
     def _sampled_rotational_harmonics(self, acquisition_scheme, **kwargs):
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
         # Isotropic distributed compartments (e.g. a Gamma-distributed sphere)
         # have no orientation parameter, so mu_param is never set. Their signal
         # is orientation-independent -> the RH kernel is the l=0 term and no mu
         # needs fixing. Only pin the fibre axis when an orientation exists.
         if getattr(self, 'mu_param', None) is not None:
             kwargs.update({self.mu_param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class DD1GammaDistributed(_GammaOrPoissonDistributed):

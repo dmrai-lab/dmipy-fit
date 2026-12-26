@@ -17,7 +17,6 @@ from numpy.polynomial.legendre import leggauss
 from scipy.special import eval_legendre
 
 from dmipy_fit.core.acquisition_scheme import acquisition_scheme_from_bvalues, g_from_b
-from dmipy_fit.core.signal_model_properties import AnisotropicSignalModelProperties
 from dmipy_fit.distributions.distribute_models import SD1WatsonDistributed, SD2BinghamDistributed
 from dmipy_fit.signal_models.cylinder_models import C4CylinderGaussianPhaseApproximation as C4
 from dmipy_fit.utils import utils
@@ -26,6 +25,18 @@ D_PERP = 1.7e-9      # the default diffusion_perpendicular
 DELTA, BIG_DELTA = 8e-3, 40e-3
 LAMBDA = 1.1e-9
 GRADIENTS = {'along': [0., 0., 1.], 'across': [1., 0., 0.], '45 degrees': [1., 0., 1.]}
+
+
+def _ten_sample_harmonics(self, acquisition_scheme, **kwargs):
+    """The harmonics as they were formed before: the model at ten angles in 0..90 degrees, fitted by least squares."""
+    rh_scheme = acquisition_scheme.rotational_harmonics_scheme
+    kwargs['mu'] = [0., 0.]
+    sampled = self(rh_scheme, **kwargs).reshape([-1, rh_scheme.Nsamples])
+    max_order = max(rh_scheme.shell_sh_orders.values())
+    rh = np.zeros((len(sampled), max_order // 2 + 1))
+    for i, order in enumerate(rh_scheme.shell_sh_orders.values()):
+        rh[i, :order // 2 + 1] = rh_scheme.inverse_rh_matrix[order] @ sampled[i]
+    return rh
 
 
 def _scheme(bvalues, directions):
@@ -181,8 +192,7 @@ def test_below_b7_the_change_from_the_ten_samples_is_under_1e4(odi, monkeypatch)
     least squares, the closed form takes the kernel's own; both are truncated there, 2e-4 bounds it.)"""
     bvalues = np.array([1.0, 2.0, 4.0, 5.5, 6.8]) * 1e9
     new = _watson_signal(bvalues, odi, 2e-6)
-    monkeypatch.setattr(C4, 'rotational_harmonics_representation',
-                        AnisotropicSignalModelProperties.rotational_harmonics_representation)
+    monkeypatch.setattr(C4, 'rotational_harmonics_representation', _ten_sample_harmonics)
     old = _watson_signal(bvalues, odi, 2e-6)
     assert np.abs(new - old)[1:].max() < 1e-4
     assert np.abs(new - old)[0].max() < 2e-4
@@ -190,8 +200,7 @@ def test_below_b7_the_change_from_the_ten_samples_is_under_1e4(odi, monkeypatch)
 
 def test_the_ten_samples_are_wrong_where_the_ticket_says(monkeypatch):
     """A guard on the premise: the ten-sample harmonics miss the quadrature by more than 0.03 at b 123.5, ODI 0.10."""
-    monkeypatch.setattr(C4, 'rotational_harmonics_representation',
-                        AnisotropicSignalModelProperties.rotational_harmonics_representation)
+    monkeypatch.setattr(C4, 'rotational_harmonics_representation', _ten_sample_harmonics)
     old = _watson_signal(np.array([123.5e9]), 0.10, 2e-6)[0, 1]
     assert old - TICKET_TABLE[0.10][123.5] > 0.03
 

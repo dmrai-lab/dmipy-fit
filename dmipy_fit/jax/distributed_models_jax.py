@@ -177,7 +177,25 @@ def _c4cylinder_closed_form_rh(inner_model, acquisition_scheme, max_sh_order):
     return shell_rh
 
 
-_JAX_CLOSED_FORM_RH = {C4CylinderGaussianPhaseApproximation: _c4cylinder_closed_form_rh}
+def _gaussian_closed_form_rh(inner_model, acquisition_scheme, max_sh_order):
+    """The closed-form harmonics of a stick (``across`` = 0) or a zeppelin: kernel ``exp(-b lambda_par t^2 - b
+    lambda_perp (1 - t^2))``, the Gauss-Legendre sum of ``jax.kernel_rh_jax`` (the sampled harmonics it replaces
+    were the ten-angle fit the numpy models dropped for ``gaussian_kernel_rh``)."""
+    from .kernel_rh_jax import kernel_rh_jax, kernel_rh_nodes
+    zeppelin = 'lambda_perp' in inner_model.parameter_ranges
+    lambda_max = float(inner_model.parameter_ranges['lambda_par'][1]) * 1e-9
+    if zeppelin:
+        lambda_max = max(lambda_max, float(inner_model.parameter_ranges['lambda_perp'][1]) * 1e-9)
+    t, weighted = kernel_rh_nodes(float(np.max(acquisition_scheme.shell_bvalues)) * lambda_max, max_sh_order // 2 + 1)
+
+    def shell_rh(entry, params):
+        across = entry['b'] * params['lambda_perp'] if zeppelin else 0.0
+        return kernel_rh_jax(entry['b'] * params['lambda_par'], across, t, weighted)[:entry['N_rh']]
+    return shell_rh
+
+
+_JAX_CLOSED_FORM_RH = {C4CylinderGaussianPhaseApproximation: _c4cylinder_closed_form_rh,
+                       C1Stick: _gaussian_closed_form_rh, G2Zeppelin: _gaussian_closed_form_rh}
 
 
 def _shell_rh_function(inner_model, acquisition_scheme, max_sh_order, cos_sq_rh, sin_sq_rh):
