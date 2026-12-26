@@ -122,6 +122,12 @@ is reported by the fit. ``E(q, tau = 0) = 1`` (the propagator is a delta at ``ta
 *The indices at a time*: the spatial coefficients at ``tau`` are ``c_i(tau) = sum_k c_{ik} T_k(tau)``, and the spatial closed
 forms (RTOP, RTAP, RTPP, MSD above) apply to them, giving the indices as functions of ``tau``.
 
+*What free water gives back* (``test_free_water_over_space_and_time_...``: noise-free, b to 11 ms/um^2 at every one of four times
+from 20 to 45 ms, time order 2, weight by cross-validation): the signal is reproduced to 0.0023 and the mean square displacement
+to 1 per cent, but RTOP is 1.00, 1.08, 1.07, 1.10 of the exact value at order 6 and 1.04, 1.17, 1.22, 1.34 at order 8, so a higher
+order makes it worse. That is the method (one scale for all times, and an integral beyond the last measured q), not the code;
+the mean square displacement is the safe index here, RTOP is not.
+
 One dimension, complex signal
 -----------------------------
 The signal of one axis, ``E(q)`` with ``E(-q) = conj E(q)`` for a real propagator, in the functions ``phi_n(q; u)`` above

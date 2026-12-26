@@ -233,6 +233,91 @@ def test_a_gaussian_of_free_diffusion_over_several_times():
     assert fit.laplacian_norm > 0 and fit.kappa == pytest.approx(mb.default_kappa(fit.scales, fit.time_scale))
 
 
+def _free_water_scheme(extra_b0=(), n_b0=2):
+    """Free water, b to 11 ms/um^2 *at every time* (8 shells, linear in q), 4 times from 20 to 45 ms, 20 directions, 2 b = 0
+    rows per time (``n_b0``); ``extra_b0``: (delta, Delta) of further single b = 0 rows appended at the end."""
+    delta, Deltas, nsh = 0.004, (0.02, 0.0275, 0.035, 0.045), 8
+    rng = np.random.default_rng(0)
+    d = rng.normal(size=(20, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    bs = 1.1e10 * (np.arange(1, nsh + 1) / nsh) ** 2                           # linear in q, the same b at every time
+    parts = [AcquisitionScheme.from_pgse(np.r_[[0.0] * n_b0, np.repeat(bs, 20)], np.vstack([np.tile([1.0, 0, 0], (n_b0, 1)), np.concatenate([d] * nsh)]),
+                                         delta, Dl) for Dl in Deltas]
+    parts += [AcquisitionScheme.from_pgse([0.0], [[1.0, 0, 0]], dl, Dl) for dl, Dl in extra_b0]
+    scheme = AcquisitionScheme.concatenate(parts)
+    tau = np.asarray(scheme.Delta) - np.asarray(scheme.delta) / 3
+    q = (np.sqrt(scheme.bvalues / np.where(tau > 0, tau, 1.0)) / (2 * np.pi))[:, None] * np.asarray(scheme.gradient_directions)
+    return scheme, q, tau
+
+
+def test_free_water_over_space_and_time_signal_and_msd_are_right_rtop_is_not_and_a_higher_order_is_worse():
+    """Noise-free free water, weight by cross-validation: the signal and the mean square displacement are reproduced, RTOP
+    is up to 10 % (order 6) or 34 % (order 8) too high at the longer times. The limit is the method (one scale for all
+    times, an integral beyond the last measured q), not the code; the numbers are the ones in the docstring of the basis."""
+    D = 1e-9
+    scheme, q, tau = _free_water_scheme()
+    E = np.exp(-4 * np.pi ** 2 * D * tau * np.sum(q ** 2, axis=1))
+    ratios = {}
+    for order in (6, 8):
+        with pytest.warns(UserWarning, match='e0_least_squares_in_time'):
+            fit = fit_mapmri(scheme, E, order, time_order=2)
+        Phi = mb.spacetime_basis(q, tau, order, fit.scales, 2, fit.time_scale)
+        assert np.abs(Phi @ fit.coefficients - E).max() < 0.0025
+        np.testing.assert_allclose(fit.msd, 6 * D * fit.taus, rtol=0.01)
+        ratios[order] = fit.rtop / (4 * np.pi * D * fit.taus) ** -1.5
+    print('RTOP/exact order 6', np.round(ratios[6], 2), 'order 8', np.round(ratios[8], 2))
+    assert np.all(np.abs(ratios[6] - 1) < 0.12) and ratios[6].max() > 1.08 and np.isclose(ratios[6][0], 1.0, atol=0.02)
+    assert np.all(ratios[8] > 1.0) and ratios[8][-1] > 1.3 and ratios[8].max() < 1.4
+    assert ratios[8][-1] > ratios[6][-1] + 0.15 and ratios[8][1:].min() > ratios[6][1:].max() - 0.01   # higher order: worse
+
+
+def test_unweighted_rows_at_a_time_no_weighted_row_measures_serve_s0_and_are_left_out_of_the_design():
+    """b = 0 rows whose table states a diffusion time of 0 or 300 ms: not in the design, named; the fit equals the one without
+    those rows (the b = 0 rows at the measured times stay, they carry the same time as weighted rows)."""
+    D = 1e-9
+    base, qb, taub = _free_water_scheme()
+    scheme, q, tau = _free_water_scheme(extra_b0=[(0.004, 0.004 + 1e-9), (0.004, 0.3)])
+    assert len(tau) == len(taub) + 2 and tau[-1] == pytest.approx(0.3 - 0.004 / 3) and tau[-2] < 1e-2
+    E = np.exp(-4 * np.pi ** 2 * D * tau * np.sum(q ** 2, axis=1))
+    Eb = E[:-2]
+    ref = fit_mapmri(base, Eb, 6, time_order=2)
+    assert 'b0_at_unmeasured_time_left_out' not in ref.conditions
+    with pytest.warns(UserWarning, match='b0_at_unmeasured_time_left_out'):
+        fit = fit_mapmri(scheme, E, 6, time_order=2)
+    assert 'b0_at_unmeasured_time_left_out' in fit.conditions
+    assert set(fit.conditions) - {'b0_at_unmeasured_time_left_out'} == set(ref.conditions)
+    for name in ('coefficients', 'rtop', 'msd', 'weight', 's0', 'e0_deviation'):
+        np.testing.assert_array_equal(getattr(fit, name), getattr(ref, name))
+    np.testing.assert_array_equal(fit.taus, ref.taus)
+    # S0 is still the mean over all the unweighted rows: a bright row at 300 ms moves it
+    Eh = E.copy()
+    Eh[-1] = 1.2
+    with pytest.warns(UserWarning, match='b0_at_unmeasured_time_left_out'):
+        fit_h = fit_mapmri(scheme, Eh, 6, time_order=2)
+    assert fit_h.s0 == pytest.approx(np.mean(Eh[scheme.bvalues <= scheme.b0_threshold]), rel=1e-12)
+
+
+def test_unweighted_rows_at_measured_times_stay_in_the_design(monkeypatch):
+    """Dropping *all* unweighted rows is not the repair: the b = 0 rows at the measured times are rows of the design (counted
+    through the design function), the two at unmeasured times are not."""
+    D = 1e-9
+    rows = []
+    real = fit_module.basis.spacetime_basis
+
+    def counted(q, *a, **k):
+        rows.append(np.shape(q)[-2])
+        return real(q, *a, **k)
+
+    monkeypatch.setattr(fit_module.basis, 'spacetime_basis', counted)
+    for extra in ((), [(0.004, 0.004 + 1e-9), (0.004, 0.3)]):
+        scheme, q, tau = _free_water_scheme(extra_b0=extra)
+        E = np.exp(-4 * np.pi ** 2 * D * tau * np.sum(q ** 2, axis=1))
+        del rows[:]
+        fit_mapmri(scheme, E, 4, time_order=2)
+        n_weighted = int(np.sum(scheme.bvalues > scheme.b0_threshold))
+        assert rows == [n_weighted + 8], (len(extra), rows)                    # 4 times x 2 unweighted rows at measured times
+
+
 # ---------------------------------------------------------------- an exact restricted signal over q and time
 
 def _cylinder_modes(R, m_max, s_max):

@@ -47,6 +47,9 @@ measured times (the module of the basis says what it can and cannot express); th
 is left over. ``fewer_times_than_time_functions`` (the times are fewer than ``time_order + 1``: served by the regularised
 solution, refused at ``weight=0`` as ``underdetermined``) and ``e0_least_squares_in_time`` (more times than time functions:
 the condition is the least-squares approximation of 1 at the times) are named in the result's ``conditions`` and warned.
+An unweighted image has no diffusion time: its rows serve ``S0`` and enter the space-time design only when their time is one
+of the weighted rows' times (to the rounding of the timings, 1 ns); the others are left out and the result's ``conditions``
+names ``b0_at_unmeasured_time_left_out`` (warned), else ``E(0, tau) = 1`` would be pulled at a time nothing else measures.
 
 One dimension (:func:`fit_mapmri_1d`): the complex signal over a list of ``q`` in the Hermite basis of one axis, by least
 squares on the complex signal, on its magnitude, or by the Rician likelihood of the magnitude.
@@ -226,6 +229,9 @@ def _per_voxel(x, n_all, vox, trailing, name):
     raise ValueError(f"{name}: shape {x.shape} is neither {trailing}, nor one per voxel")
 
 
+_TAU_ROUNDING = 1e-9                           # s: the rounding of the timings (taus are rounded to 1e-9 s)
+
+
 def _span(x):
     """``x`` (s) in ms: one number, or ``min-max``."""
     lo, hi = float(np.min(x)) * 1e3, float(np.max(x)) * 1e3
@@ -289,6 +295,14 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
         u_t = 2.0 / taus.max() if time_scale is None else float(time_scale)
         if not u_t > 0:
             raise ValueError(f"time_scale: must be positive (1/s), got {time_scale!r}")
+    b0_all = b0                                 # the unweighted rows of the scheme (the notes below read the weighted ones)
+    left_out = np.zeros(M, bool)
+    if spacetime:
+        # an unweighted image has no diffusion time: it serves S0 and enters the design only at a time a weighted row measures
+        left_out = b0 & ~np.any(np.abs(tau_m[:, None] - taus[None, :]) <= _TAU_ROUNDING, axis=1)
+        if left_out.any():
+            use = ~left_out
+            q, tau_m, E, bvals, b0, M = q[use], tau_m[use], E[:, use], bvals[use], b0[use], int(use.sum())
     Kt = K * n_t
     shell_key = np.round(bvals[~b0] / np.where(tau_m[~b0] > 0, tau_m[~b0], 1.0) / 1.5e9)      # the q shells
     shells = np.unique(shell_key)
@@ -299,6 +313,8 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
         conditions.append('fewer_measurements_than_coefficients')
     if spacetime and len(taus) < n_t:
         conditions.append('fewer_times_than_time_functions')
+    if left_out.any():
+        conditions.append('b0_at_unmeasured_time_left_out')
     if weight == 0.0 and (M < Kt or len(shells) < 2 or (spacetime and len(taus) < n_t)):
         raise ValueError(f"underdetermined: weight=0 with {M} measurements, {Kt} coefficients, {len(shells)} q shell(s)"
                          + (f" and {len(taus)} diffusion times for {n_t} time functions" if spacetime else "")
@@ -309,7 +325,9 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
             conditions.append('e0_least_squares_in_time')
     else:
         A, bvec = basis.mapmri_basis_at_origin(order)[None], np.ones(1)
-    notes = {'single_shell': "the data do not determine all coefficients",
+    notes = {'b0_at_unmeasured_time_left_out': f"{int(left_out.sum())} unweighted rows at a diffusion time no weighted row measures "
+                                               "serve S0 only and are not in the design",
+             'single_shell': "the data do not determine all coefficients",
              'fewer_measurements_than_coefficients': "the data do not determine all coefficients",
              'fewer_times_than_time_functions': "the data do not determine all coefficients",
              'e0_least_squares_in_time': f"{len(taus) if spacetime else 0} diffusion times for {n_t} time functions: "
@@ -392,8 +410,8 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
                                                                   kappa) for lo in range(0, len(vox), _CHUNK)])
         kap = basis.default_kappa(U, u_t) if kappa is None else np.broadcast_to(float(kappa), (len(vox),))
         note = ("RTAP and the radius 1/sqrt(pi RTAP) assume short pulses and long diffusion times (delta << R^2/D << Delta); "
-                f"this scheme has delta = {_span(np.asarray(scheme.delta)[~b0])} ms and "
-                f"Delta = {_span(np.asarray(scheme.Delta)[~b0])} ms")
+                f"this scheme has delta = {_span(np.asarray(scheme.delta)[~b0_all])} ms and "
+                f"Delta = {_span(np.asarray(scheme.Delta)[~b0_all])} ms")
         extra = dict(tau=None, time_order=int(time_order), time_scale=u_t, kappa=volume(np.asarray(kap, float)), taus=taus)
     else:
         ind = dict(rtop=basis.rtop(C, U), rtap=basis.rtap(C, U), rtpp=basis.rtpp(C, U), msd=basis.msd(C, U))
