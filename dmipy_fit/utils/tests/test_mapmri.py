@@ -294,7 +294,7 @@ def test_gcv_weight_is_the_minimum_of_the_dense_gcv_curve():
     """The weight GCV picks, against GCV computed with dense algebra: the hat matrix of the affine constrained fit is
     got column by column from the KKT system (not from the spectral formulas of the module)."""
     from scipy.linalg import eigh
-    scheme = _scheme()
+    scheme = _scheme(shells=(1e9, 3e9), n_dir=30)          # 64 measurements, 50 coefficients: one degree of freedom matters
     u = np.array([4e-6, 5e-6, 6e-6])
     _, data = _noisy(scheme, u, 1, 0.03, seed=7)
     data[:, :4] = 1.0
@@ -315,8 +315,10 @@ def test_gcv_weight_is_the_minimum_of_the_dense_gcv_curve():
         return M * resid @ resid / (M - np.trace(Phi @ Hc)) ** 2
 
     grid = lam_max * fit_module._GCV_GRID
-    best = grid[np.argmin([gcv(l) for l in grid])]
+    curve = [gcv(l) for l in grid]
+    best = grid[np.argmin(curve)]
     assert np.isclose(fit.weight, best, rtol=1e-9), (fit.weight, best)
+    assert np.isclose(fit.gcv, min(curve), rtol=1e-8), (fit.gcv, min(curve))
 
 
 def test_fixed_weight_matches_a_direct_kkt_solution():

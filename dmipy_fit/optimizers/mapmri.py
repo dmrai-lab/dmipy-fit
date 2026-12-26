@@ -59,7 +59,7 @@ _CHUNK = 500                             # voxels per batch (memory: the per-wei
 class MapMriFit:
     """The fitted voxels (flattened leading shape ``shape``).
 
-    coefficients (V, K); scales (V, 3) m; rotation (V, 3, 3) or None; weight (V,): lambda used; gcv_at_edge (V,) bool;
+    coefficients (V, K); scales (V, 3) m; rotation (V, 3, 3) or None; weight (V,): lambda used; gcv (V,): the GCV value at that weight; gcv_at_edge (V,) bool;
     rtop 1/m^3, rtap 1/m^2, rtpp 1/m, msd m^2, laplacian_norm m (each (V,)); rtap_radius (V,) m;
     conditions: tuple of names of the conditions served (never silent); rtap_assumption: one sentence, the scheme's own
     pulse timings; tau s; s0 (V,)."""
@@ -69,6 +69,7 @@ class MapMriFit:
     scales: np.ndarray
     rotation: object
     weight: np.ndarray
+    gcv: np.ndarray
     gcv_at_edge: np.ndarray
     rtop: np.ndarray
     rtap: np.ndarray
@@ -125,11 +126,11 @@ def _spectral(Phi, R, a):
 
 def _solve(Phi, R, E, a, weight, constrain):
     """Fit ``E (G, P, M)`` with the designs ``Phi (G, M, K)``, ``R (G, K, K)``: ``P`` voxels share each design.
-    Returns ``c (G, P, K)``, the weights ``(G, P)`` and the grid-edge flags ``(G, P)``."""
+    Returns ``c (G, P, K)``, the weights, the grid-edge flags and the GCV values at the weights, each ``(G, P)``."""
     M = Phi.shape[1]
     W, Lam, at = _spectral(Phi, R, a)
     PW = Phi @ W
-    out_c, out_l, out_e = [], [], []
+    out_c, out_l, out_e, out_g = [], [], [], []
     for lo in range(0, E.shape[1], _CHUNK):
         Ec = E[:, lo:lo + _CHUNK]
         sv = np.einsum('gmk,gpm->gpk', PW, Ec)                    # W' Phi' E
@@ -159,8 +160,9 @@ def _solve(Phi, R, E, a, weight, constrain):
         dj = np.take_along_axis(d, j[:, :, None, None], axis=2)[:, :, 0, :]
         out_c.append(np.einsum('gik,gpk->gpi', W, dj))
         out_l.append(np.take_along_axis(lams, j[..., None], axis=2)[..., 0])
+        out_g.append(np.take_along_axis(gcv, j[..., None], axis=2)[..., 0])
         out_e.append(((j == 0) | (j == lams.shape[-1] - 1)) if lams.shape[-1] > 1 else np.zeros(j.shape, bool))
-    return np.concatenate(out_c, axis=1), np.concatenate(out_l, axis=1), np.concatenate(out_e, axis=1)
+    return tuple(np.concatenate(x, axis=1) for x in (out_c, out_l, out_e, out_g))
 
 
 def _per_voxel(x, n_all, vox, trailing, name):
@@ -252,9 +254,9 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
             ev = np.linalg.eigvalsh(Phi[0].T @ Phi[0])
             if ev[0] <= 1e-12 * ev[-1]:
                 raise ValueError("underdetermined: the unregularised design is rank deficient for this scheme and scale")
-        C, lam, edge = (x[0] for x in _solve(Phi, R, E[None], a, weight, constrain_e0))
+        C, lam, edge, gcv = (x[0] for x in _solve(Phi, R, E[None], a, weight, constrain_e0))
     else:                                   # a scale per voxel: a design per voxel, batched
-        Cs, Ls, Es = [], [], []
+        Cs, Ls, Es, Gs = [], [], [], []
         for lo in range(0, len(vox), _CHUNK):
             sl = slice(lo, lo + _CHUNK)
             n = len(U[sl])
@@ -263,9 +265,9 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
                 ev = np.linalg.eigvalsh(np.swapaxes(Phi, 1, 2) @ Phi)
                 if np.any(ev[:, 0] <= 1e-12 * ev[:, -1]):
                     raise ValueError("underdetermined: the unregularised design is rank deficient for a voxel's scale")
-            c, l, e = _solve(Phi, basis.laplacian_matrix(order, U[sl]), E[sl][:, None, :], a, weight, constrain_e0)
-            Cs.append(c[:, 0]), Ls.append(l[:, 0]), Es.append(e[:, 0])
-        C, lam, edge = np.concatenate(Cs), np.concatenate(Ls), np.concatenate(Es)
+            c, l, e, g = _solve(Phi, basis.laplacian_matrix(order, U[sl]), E[sl][:, None, :], a, weight, constrain_e0)
+            Cs.append(c[:, 0]), Ls.append(l[:, 0]), Es.append(e[:, 0]), Gs.append(g[:, 0])
+        C, lam, edge, gcv = (np.concatenate(x) for x in (Cs, Ls, Es, Gs))
 
     def volume(x):
         out = np.full((len(flat),) + x.shape[1:], False if x.dtype == bool else np.nan, dtype=x.dtype)
@@ -278,7 +280,7 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
             f"this scheme has delta = {delta * 1e3:.3g} ms and Delta = {Delta * 1e3:.3g} ms")
     return MapMriFit(
         order=order, shape=shape, coefficients=volume(C), scales=volume(U), rotation=None if rot is None else volume(rot),
-        weight=volume(lam), gcv_at_edge=volume(edge), rtop=volume(basis.rtop(C, U)), rtap=volume(ra),
+        weight=volume(lam), gcv=volume(gcv), gcv_at_edge=volume(edge), rtop=volume(basis.rtop(C, U)), rtap=volume(ra),
         rtpp=volume(basis.rtpp(C, U)), msd=volume(basis.msd(C, U)), laplacian_norm=volume(basis.laplacian_norm(C, U)),
         rtap_radius=volume(basis.rtap_radius(ra)), s0=volume(S0), tau=tau, conditions=tuple(conditions),
         rtap_assumption=note)
