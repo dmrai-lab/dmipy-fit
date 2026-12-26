@@ -278,6 +278,27 @@ class TestGaussianKernelRhEveryKappa:
         expected = self._reference(b, lambda_par, lambda_perp, 21)
         np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
 
+    @pytest.mark.parametrize('kappa', [-60.0, -20.0, -5.0, 5.0, 10.0, 60.0, 600.0])
+    @pytest.mark.parametrize('order', [16, 24, 30, 40])
+    def test_high_orders_against_scipy_quad(self, order, kappa):
+        """Orders 16 to 40, kappa -60 to 600, against ``scipy.integrate.quad`` (adaptive, with break points): not the
+        Gauss-Legendre of the implementation."""
+        from scipy.integrate import quad
+        from scipy.special import eval_legendre
+        b, lambda_perp = 1e11, 0.2e-9
+        lambda_par = lambda_perp - kappa / b
+        rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=40)[order // 2]
+        along, across = b * lambda_par, b * lambda_perp
+
+        def integrand(t):
+            return eval_legendre(order, t) * np.exp(-along * t ** 2 - across * (1.0 - t ** 2))
+        edges = np.unique(np.r_[0.0, 1.0 / np.sqrt(abs(kappa)) * np.arange(1, 6), 1.0]).clip(0.0, 1.0)
+        value = 2.0 * sum(quad(integrand, lo, hi, epsabs=1e-15, epsrel=1e-12, limit=400)[0]
+                          for lo, hi in zip(edges[:-1], edges[1:]) if hi > lo)
+        expected = 2.0 * np.pi * np.sqrt((2 * order + 1) / (4.0 * np.pi)) * value
+        scale = abs(gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=0)[0])
+        assert rh == pytest.approx(expected, abs=1e-9 * scale)
+
     def test_kappa_beyond_the_overflow_of_exp_is_finite(self):
         """exp(kappa) overflows at 709; the kernel itself is below 1."""
         b = 1e12
