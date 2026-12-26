@@ -290,6 +290,35 @@ def test_constraint_E0_is_exact_and_gcv_beats_the_unregularised_fit():
     np.testing.assert_allclose(big.coefficients @ a, 1.0, atol=1e-10)
 
 
+def test_gcv_weight_is_the_minimum_of_the_dense_gcv_curve():
+    """The weight GCV picks, against GCV computed with dense algebra: the hat matrix of the affine constrained fit is
+    got column by column from the KKT system (not from the spectral formulas of the module)."""
+    from scipy.linalg import eigh
+    scheme = _scheme()
+    u = np.array([4e-6, 5e-6, 6e-6])
+    _, data = _noisy(scheme, u, 1, 0.03, seed=7)
+    data[:, :4] = 1.0
+    y = data[0]
+    fit = fit_mapmri(scheme, y, 6, scales=u)
+    Phi = mb.mapmri_basis(_q_of(scheme), 6, u)
+    R = mb.laplacian_matrix(6, u)
+    a = mb.mapmri_basis_at_origin(6)
+    M = len(y)
+    lam_max = eigh(Phi.T @ Phi, R, eigvals_only=True).max()
+
+    def gcv(lam):
+        KKT = np.block([[Phi.T @ Phi + lam * R, a[:, None]], [a[None], np.zeros((1, 1))]])
+        rhs = np.vstack([Phi.T, np.zeros((1, M))])
+        Hc = np.linalg.solve(KKT, rhs)[:50]                         # c = Hc y + g
+        g = np.linalg.solve(KKT, np.r_[np.zeros(50), 1.0])[:50]
+        resid = y - Phi @ (Hc @ y + g)
+        return M * resid @ resid / (M - np.trace(Phi @ Hc)) ** 2
+
+    grid = lam_max * fit_module._GCV_GRID
+    best = grid[np.argmin([gcv(l) for l in grid])]
+    assert np.isclose(fit.weight, best, rtol=1e-9), (fit.weight, best)
+
+
 def test_fixed_weight_matches_a_direct_kkt_solution():
     scheme = _scheme()
     u = np.array([4e-6, 5e-6, 6e-6])
