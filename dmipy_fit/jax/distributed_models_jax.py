@@ -321,9 +321,7 @@ def build_watson_sh_jax_fn(model_obj, acquisition_scheme):
         TE_arr = scheme_jax.get('TE')
 
         for entry in shell_entries:
-            b      = entry['b']
             N_sh   = entry['N_sh']
-            N_rh   = entry['N_rh']
 
             remaining_vf = jnp.array(1.0)
             E_shell = jnp.zeros(len(entry['indices']))
@@ -461,9 +459,7 @@ def build_bingham_sh_jax_fn(model_obj, acquisition_scheme):
         TE_arr = scheme_jax.get('TE')
 
         for entry in shell_entries:
-            b    = entry['b']
             N_sh = entry['N_sh']
-            N_rh = entry['N_rh']
 
             remaining_vf = jnp.array(1.0)
             E_shell = jnp.zeros(len(entry['indices']))

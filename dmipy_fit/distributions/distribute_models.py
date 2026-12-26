@@ -1200,6 +1200,9 @@ class SD3SphericalHarmonicsDistributed(DistributedModel,
 class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelProperties):
     """What the diameter-distributed models share: their rotational harmonics, with the fibre axis pinned to z."""
 
+    models: list[Any]          # set by the concrete model
+    target_parameter: str
+
     def rotational_harmonics_representation(
             self, acquisition_scheme, **kwargs):
         r""" The rotational harmonics of the model, such that Y_lm = Yl0.
@@ -1236,12 +1239,12 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         for model, partial_volume in zip(self.models, chain(partial_volumes, [None])):
             parameters = {parameter: kwargs.get(self._inverted_parameter_map[(model, parameter)])
                           for parameter in model.parameter_ranges}
-            rh = []
-            for radius in radii:
+            weighted: list[Any] = []
+            for radius, probability in zip(radii, P_radii):
                 parameters[self.target_parameter] = radius * 2
-                rh.append(P_radii[len(rh)] * model.rotational_harmonics_representation(
+                weighted.append(probability * model.rotational_harmonics_representation(
                     acquisition_scheme, **{**parameters, **self._pinned_axis(model)}))
-            rh = np.trapezoid(np.array(rh), x=radii, axis=0)
+            rh = np.trapezoid(np.array(weighted), x=radii, axis=0)
             if partial_volume is not None:
                 volume_fraction = remaining_volume_fraction * partial_volume
                 remaining_volume_fraction = remaining_volume_fraction - volume_fraction
