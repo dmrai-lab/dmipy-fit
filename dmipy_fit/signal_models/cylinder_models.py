@@ -158,7 +158,8 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
 
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
         # rh_scheme.bvalues repeats each shell's b-value Nsamples times.
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         n_shells = len(list(rh_scheme.shell_sh_orders))
         rh_array = np.zeros((n_shells, max_sh_order // 2 + 1))
 
@@ -166,6 +167,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
                 rh_scheme.shell_sh_orders.items()):
             b = float(rh_scheme.bvalues[i * rh_scheme.Nsamples])
             rh = gaussian_kernel_rh(b, lambda_par, 0.0, sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
             rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
         return rh_array
 
@@ -704,10 +706,12 @@ class C4CylinderGaussianPhaseApproximation(
         b = rh_scheme.bvalues[first]
         beta = self._pgse_exponent_across(
             rh_scheme.gradient_strengths[first], rh_scheme.delta[first], rh_scheme.Delta[first], diameter)
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         rh_array = np.zeros((len(first), max_sh_order // 2 + 1))
         for i, sh_order in enumerate(rh_scheme.shell_sh_orders.values()):
             rh = gaussian_kernel_rh(b[i], lambda_par, beta[i] / b[i], sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
             rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
         return rh_array
 

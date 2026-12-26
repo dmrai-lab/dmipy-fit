@@ -195,7 +195,8 @@ class G2Zeppelin(GaussianKernelLM, ModelProperties, AnisotropicSignalModelProper
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
         # rh_scheme.bvalues repeats each shell's b-value Nsamples times.
         # Per-shell b-value = bvalues[i * Nsamples] for the i-th DWI shell.
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         n_shells = len(list(rh_scheme.shell_sh_orders))
         rh_array = np.zeros((n_shells, max_sh_order // 2 + 1))
 
@@ -204,6 +205,7 @@ class G2Zeppelin(GaussianKernelLM, ModelProperties, AnisotropicSignalModelProper
             b = float(rh_scheme.bvalues[i * rh_scheme.Nsamples])
             rh = gaussian_kernel_rh(b, lambda_par, lambda_perp,
                                     sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
             rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
         return rh_array
 
@@ -408,7 +410,8 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
         A = kwargs.get('A', self.A)
 
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         n_shells = len(list(rh_scheme.shell_sh_orders))
         rh_array = np.zeros((n_shells, max_sh_order // 2 + 1))
 
@@ -421,5 +424,6 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
                 gaussian.time_dependent_diffusivity(lambda_inf, A, delta, Delta)).flat[0])
             rh = gaussian_kernel_rh(b, lambda_par, lambda_perp,
                                     sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
             rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
         return rh_array

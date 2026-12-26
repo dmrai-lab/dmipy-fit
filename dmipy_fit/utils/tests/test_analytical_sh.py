@@ -253,7 +253,7 @@ class TestGaussianKernelRhEveryKappa:
     @staticmethod
     def _reference(b, lambda_par, lambda_perp, n_levels):
         from scipy.special import eval_legendre
-        t, w = np.polynomial.legendre.leggauss(3000)
+        t, w = np.polynomial.legendre.leggauss(1200)
         kernel = np.exp(-b * lambda_par * t ** 2 - b * lambda_perp * (1.0 - t ** 2))
         return np.array([2 * np.pi * np.sqrt((4 * m + 1) / (4 * np.pi)) * np.sum(w * eval_legendre(2 * m, t) * kernel)
                          for m in range(n_levels)])
@@ -266,6 +266,16 @@ class TestGaussianKernelRhEveryKappa:
         lambda_par = lambda_perp - kappa / b
         rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=14)
         expected = self._reference(b, lambda_par, lambda_perp, 8)
+        np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+    @pytest.mark.parametrize('kappa', [-700.0, -100.0, -40.0, -29.0, -10.0, -6.0, -4.1, -1.0, 0.5, 10.0, 29.0, 31.0, 300.0])
+    def test_order_40_is_as_accurate_as_order_14(self, kappa):
+        """The recurrence lost 5e-2 at kappa = -6 and 1e-5 at -10 at order 40 (the order of the PGSE ceiling); quadrature
+        below |kappa| = 30 holds every order to 1e-9 of the largest."""
+        b, lambda_perp = 1e11, 0.2e-9
+        lambda_par = lambda_perp - kappa / b
+        rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=40)
+        expected = self._reference(b, lambda_par, lambda_perp, 21)
         np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
 
     def test_kappa_beyond_the_overflow_of_exp_is_finite(self):

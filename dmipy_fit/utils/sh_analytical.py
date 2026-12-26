@@ -29,6 +29,7 @@ Kaden E, Knosche TR, Anwander A (2007). Parametric spherical deconvolution.
 NeuroImage 37(2):474-488.
 """
 
+import functools
 import math
 
 import numpy as np
@@ -284,7 +285,7 @@ def gaussian_J_l(kappa, l_max=8):
     if abs(kappa) < _RECURRENCE_KAPPA_MIN:
         # the upward recurrence divides by kappa at every step and loses every digit as kappa -> 0 (it returns
         # numbers of order 1e+30 at kappa = 1e-6); there the integrand is smooth and a few Gauss-Legendre nodes are exact
-        return _legendre_moments(kappa, 0.0, n_levels, _SMALL_KAPPA_NODES)
+        return _legendre_moments(kappa, 0.0, n_levels, 32 + int(math.ceil(8.0 * math.sqrt(abs(kappa)))))
 
     exp_k = np.exp(kappa)    # < 1 for kappa < 0, no overflow
     K_curr = exp_k / kappa - J0 / (2.0 * kappa)   # K_1
@@ -296,11 +297,29 @@ def gaussian_J_l(kappa, l_max=8):
     return J
 
 
-# below this |kappa| the recurrence of gaussian_J_l is replaced by quadrature (its relative error is 5e-10 at |kappa| = 1
-# and grows as kappa^-n_levels towards 0; at 4 it is 1e-13)
-_RECURRENCE_KAPPA_MIN = 4.0
-_SMALL_KAPPA_NODES = 48
+# below this |kappa| the recurrence of gaussian_J_l is replaced by quadrature: its error grows as kappa^-n_levels towards
+# 0 (5e-10 at |kappa| = 1 for order 14) and as the order grows (at order 40: 5e-2 at 6, 1e-5 at 10, 4e-12 at 30)
+_RECURRENCE_KAPPA_MIN = 30.0
 _KAPPA_OVERFLOW = 600.0   # exp(kappa) is finite to 709
+
+
+@functools.lru_cache(maxsize=None)
+def gauss_legendre(n_nodes):
+    """The ``n_nodes`` Gauss-Legendre nodes and weights on [-1, 1] (read-only; the eigenproblem is solved once)."""
+    t, w = np.polynomial.legendre.leggauss(int(n_nodes))
+    t.flags.writeable = False
+    w.flags.writeable = False
+    return t, w
+
+
+@functools.lru_cache(maxsize=64)
+def legendre_table(n_nodes, degrees):
+    """``P_l(t)`` at the Gauss-Legendre nodes, shape ``(len(degrees), n_nodes)`` for a tuple of degrees (read-only)."""
+    from scipy.special import eval_legendre
+    t, _ = gauss_legendre(n_nodes)
+    table = np.stack([eval_legendre(l, t) for l in degrees])
+    table.flags.writeable = False
+    return table
 
 
 def _legendre_moments(along, across, n_levels, n_nodes):
@@ -308,10 +327,9 @@ def _legendre_moments(along, across, n_levels, n_nodes):
     on ``t``. With both exponents ``<= 0`` nothing overflows; the integrand is entire, so the error falls
     geometrically once the nodes outnumber about ``8 sqrt(|along - across|)`` (relative error below 1e-9 for
     ``n_nodes >= 32 + 8 sqrt(|along - across|)``, up to 700)."""
-    from scipy.special import eval_legendre
-    t, w = np.polynomial.legendre.leggauss(n_nodes)
+    t, w = gauss_legendre(n_nodes)
     weights = w * np.exp(along * t ** 2 + across * (1.0 - t ** 2))
-    return np.array([np.sum(weights * eval_legendre(2 * m, t)) for m in range(n_levels)])
+    return legendre_table(n_nodes, tuple(2 * m for m in range(n_levels))) @ weights
 
 
 def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
@@ -383,13 +401,13 @@ def _watson_zonal_integrals(kappa, orders):
     coefficients are ``Y_lm(mu) r_l``. Quadrature has no recurrence to amplify rounding, unlike the upward
     recurrence in ``J_l(kappa) / J_0(kappa)``, which loses every digit above order ~24 at ``kappa`` ~ 1.
     """
-    from scipy.special import eval_legendre
     kappa = float(kappa)
-    orders = np.asarray(orders, dtype=int)
-    t, wt = np.polynomial.legendre.leggauss(400 + 4 * math.ceil(kappa))
+    orders = tuple(int(l) for l in np.asarray(orders, dtype=int))
+    n_nodes = 64 * math.ceil((400 + 4 * kappa) / 64.0)    # whole multiples of 64: few distinct, cached rules
+    t, wt = gauss_legendre(n_nodes)
     e = np.exp(kappa * (t ** 2 - 1.0))               # no overflow at large kappa; the factor cancels in the ratio
     norm = float(np.sum(wt * e))
-    return np.array([np.sum(wt * eval_legendre(int(l), t) * e) for l in orders]) / norm
+    return (legendre_table(n_nodes, orders) @ (wt * e)) / norm
 
 
 def watson_zonal_ratios_stable(kappa, l_max):
