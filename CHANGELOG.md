@@ -3,6 +3,7 @@
 ## Unreleased
 - Add AMICO dictionary fitting with ActiveAx and NODDI presets and weighted parameter maps. See the [AMICO guide](docs/amico.md).
 - Add the MAP-MRI function basis (`dmipy_fit.utils.mapmri_basis`) with closed forms for the return probabilities, the mean square displacement and the Laplacian norm, and `dmipy_fit.optimizers.mapmri.fit_mapmri`: the Laplacian-regularised fit under E(0) = 1, its weight by generalised cross-validation. DIPY's regularised fit solves without that condition and rescales, so its coefficients differ slightly.
+- Fit the MAP-MRI basis over space and time (`fit_mapmri(..., time_order=)`, the Laguerre time factor of Fick et al. 2015, Laplacian over space and time in closed form, RTOP/RTAP/RTPP/MSD as functions of the diffusion time) in place of the `mixed_diffusion_times` refusal where asked for, and add the one-dimensional complex-signal form (`fit_mapmri_1d`: least squares on the complex signal or its magnitude, or the Rician likelihood).
 
 ### Upgrading from 3.1.0
 
