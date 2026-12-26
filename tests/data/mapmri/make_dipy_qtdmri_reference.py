@@ -7,7 +7,7 @@ q and the diffusion time, so that the tests compare dmipy-fit with a second prog
 The signal: free anisotropic diffusion, ``E = exp(-4 pi^2 tau q' D q)`` with D = diag(0.6, 0.9, 1.6) 1e-9 m^2/s, at four
 diffusion times (Delta = 20, 27, 35, 45 ms, delta = 4 ms), five shells of 24 directions up to q = 1e5 /m and two b = 0 per
 time, built through dmipy-fit's own scheme so that the timings are the scheme's (seed 3). DIPY's units: b-values s/mm^2,
-lengths mm. Stored: the scheme's quantities per measurement, the signal, DIPY's scales ``us`` (mm), ``ut``, frame ``R``,
+lengths mm. Stored: the scheme's quantities per measurement, the signal, DIPY's scales ``us`` (mm), ``ut`` with its ``tau_scaling`` (the rate per second is their product), frame ``R``,
 its fitted signal, and its rtop, rtap, rtpp, msd at each distinct diffusion time (``qtdmri(radial_order=4, time_order=2)``,
 no regularisation, no constraint on E(0, tau))."""
 import hashlib
@@ -47,7 +47,7 @@ def main(out_dir):
                       bval_threshold=1e10).fit(E)
     taus = np.unique(np.round(tau_m[scheme.bvalues > 0], 9))
     out = dict(bvalues=np.asarray(scheme.bvalues), directions=d, delta=np.asarray(scheme.delta), Delta=np.asarray(scheme.Delta),
-               signal=E, D=np.diag(Dt), us_mm=np.asarray(fit.us), ut=float(fit.ut), frame=np.asarray(fit.R),
+               signal=E, D=np.diag(Dt), us_mm=np.asarray(fit.us), ut=float(fit.ut), tau_scaling=float(fit.tau_scaling), frame=np.asarray(fit.R),
                fitted_signal=fit.fitted_signal(), taus=taus)
     for name in ('rtop', 'rtap', 'rtpp', 'msd'):
         out[name] = np.array([getattr(fit, name)(t) for t in taus])

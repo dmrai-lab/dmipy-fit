@@ -355,8 +355,8 @@ def _dipy_scheme(ref):
 
 def test_d_dipy_qtdmri_reference_against_ours_and_the_exact_indices():
     """The same signal, the same orders (radial 4, time 2 against our 4, time_order 2): both programs' indices against the
-    exact ones of free diffusion. DIPY's stored indices are off by up to 30 % (its fit does not follow this signal, see below), ours within 9 %. Its fitted signal is
-    not reproduced by any least-squares fit in our span with its scales (see ``test_d_dipy_..._hypotheses``)."""
+    exact ones of free diffusion. DIPY's stored indices are off by up to 30 %
+    (its scales, and its division by the fit's value at one time, see the next test), ours within 9 %."""
     ref = _dipy_reference()
     scheme, rows = _dipy_scheme(ref)
     D = ref['D']
@@ -372,26 +372,30 @@ def test_d_dipy_qtdmri_reference_against_ours_and_the_exact_indices():
     assert ours < 0.09
 
 
-def test_d_dipy_qtdmri_hypotheses_on_its_scales_do_not_reproduce_its_fitted_signal():
-    """The first thing to try when numbers differ: is DIPY's unregularised fit the least squares of the same span? With its
-    own scales ``us``, frame ``R`` and every reading of its time scale ``ut`` that is a power-of-two multiple of ``ut`` or
-    ``1 / ut`` the least squares in our product basis leaves a difference of at least 0.01 to its fitted signal (the
-    closest is ``u_t = 2 / ut``, 0.03), so the two bases are not the same functions under any of those readings; the
-    cause is not found, and no coefficient-level comparison is made."""
+def test_d_dipy_qtdmri_is_our_least_squares_divided_by_its_value_at_the_first_time():
+    """DIPY's unregularised fit, to rounding, from our product basis: its rate per second is ``ut * tau_scaling`` (it scales
+    the diffusion times before it fits ``ut``), its coefficients are the least squares of the signal in our span, and the
+    whole fit is then divided by its own value at q = 0 and the SHORTEST diffusion time. So its E(q=0) is 1 at that time and
+    at no other: 0.92, 1.17 and 0.78 here. Signal and indices at every time follow."""
     ref = _dipy_reference()
     scheme, rows = _dipy_scheme(ref)
     tau = np.asarray(scheme.Delta) - np.asarray(scheme.delta) / 3
     q = (np.sqrt(scheme.bvalues / tau) / (2 * np.pi))[:, None] * np.asarray(scheme.gradient_directions)
-    E, dipy_fit = ref['signal'][rows], ref['fitted_signal'][rows]
-    u, ut = ref['us_mm'] * 1e-3, float(ref['ut'])
-    diffs = {}
-    for name, u_t in (('ut', ut), ('2/ut', 2 / ut), ('1/(2ut)', 1 / (2 * ut)), ('1/ut', 1 / ut), ('4/ut', 4 / ut)):
-        Phi = mb.spacetime_basis(q, tau, 4, u, 2, u_t, ref['frame'])
-        c = np.linalg.lstsq(Phi, E, rcond=None)[0]
-        diffs[name] = np.abs(Phi @ c - dipy_fit).max()
-    print('max |ours - DIPY fitted signal| by reading of ut:', {k: round(float(v), 4) for k, v in diffs.items()})
-    assert min(diffs.values()) > 0.01 and diffs['2/ut'] == min(diffs.values())
-    assert np.abs(dipy_fit - E).max() > 0.1                                             # DIPY's own residual here
+    tau = (ref['Delta'] - ref['delta'] / 3)[rows]                                       # the times DIPY was given
+    u, frame = ref['us_mm'][::-1] * 1e-3, ref['frame'][:, ::-1]                         # its main axis is the first, ours the last
+    u_t = float(ref['ut'] * ref['tau_scaling'])
+    Phi = mb.spacetime_basis(q, tau, 4, u, 2, u_t, frame)
+    c = np.linalg.lstsq(Phi, ref['signal'][rows], rcond=None)[0]
+    b0 = np.asarray(scheme.bvalues) == 0
+    first = np.flatnonzero(b0 & (tau == tau.min()))[0]
+    origin = Phi[first] @ c
+    assert abs(origin - 1) > 0.01                                                       # the division is seen here
+    np.testing.assert_allclose(Phi @ c / origin, ref['fitted_signal'][rows], atol=1e-10)
+    later = ref['fitted_signal'][rows][b0 & (tau > tau.min())]
+    assert np.abs(later - 1).min() > 0.05                                               # 1 at the first time only
+    ours = mb.spacetime_indices(c / origin, u, 4, 2, u_t, ref['taus'])
+    for name, unit in (('rtop', 1e-9), ('rtap', 1e-6), ('rtpp', 1e-3), ('msd', 1e6)):   # 1/m^3, 1/m^2, 1/m and m^2 into mm
+        np.testing.assert_allclose(ours[name] * unit, ref[name], rtol=1e-8, err_msg=name)
 
 
 def test_d_dipy_qtdmri_live_when_installed():
