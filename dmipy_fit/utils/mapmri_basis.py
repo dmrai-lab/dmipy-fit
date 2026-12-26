@@ -559,5 +559,4 @@ def rtop_1d(coefficients, scale):
 def msd_1d(coefficients, scale):
     """``int r^2 P(r) dr`` of the one-axis expansion (m^2)."""
     c = np.asarray(coefficients, float)
-    n = np.arange(c.shape[-1])
     return scale ** 2 * (c @ _second_moment_table(c.shape[-1] - 1))

@@ -279,7 +279,7 @@ def fit_mapmri(scheme, data, order=6, *, scales=None, rotation=None, weight='gcv
     E = flat[vox] / S0[:, None]
 
     K = basis.mapmri_n_coefficients(order)
-    taus, n_t, u_t = None, 1, None
+    taus, n_t, u_t = np.zeros(0), 1, 0.0
     if spacetime:
         n_t = basis.time_n_functions(time_order)
         taus = np.unique(np.round(tau_m[~b0], 9))
@@ -487,7 +487,7 @@ def _magnitude_objective(Phi, mag, c, method, sigma):
     return float(_rician_value_and_grad(Phi, mag, sigma)(c)[0])
 
 
-_RICIAN_VG = []                          # the jitted value-and-gradient, made once (compiled once per shape)
+_RICIAN_VG: list = []                          # the jitted value-and-gradient, made once (compiled once per shape)
 
 
 def _rician_value_and_grad(Phi, mag, sigma):

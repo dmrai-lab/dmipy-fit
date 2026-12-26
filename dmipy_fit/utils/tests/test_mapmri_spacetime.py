@@ -469,8 +469,17 @@ def test_spacetime_designs_and_eigenproblems_are_counted(monkeypatch):
     scheme, q, tau, E, taus = _gaussian_case()
     designs, eigen = [], []
     real_basis, real_spectral = mb.mapmri_basis, fit_module._spectral
-    monkeypatch.setattr(fit_module.basis, 'mapmri_basis', lambda *a, **k: (designs.append(np.shape(a[2])), real_basis(*a, **k))[1])
-    monkeypatch.setattr(fit_module, '_spectral', lambda Phi, R, A: (eigen.append(Phi.shape[0]), real_spectral(Phi, R, A))[1])
+
+    def counting_basis(*a, **k):
+        designs.append(np.shape(a[2]))
+        return real_basis(*a, **k)
+
+    def counting_spectral(Phi, R, A):
+        eigen.append(Phi.shape[0])
+        return real_spectral(Phi, R, A)
+
+    monkeypatch.setattr(fit_module.basis, 'mapmri_basis', counting_basis)
+    monkeypatch.setattr(fit_module, '_spectral', counting_spectral)
     data = np.broadcast_to(E, (800, len(E))).copy()
     t = time.perf_counter()
     fit_mapmri(scheme, data, 2, time_order=2, scales=[5e-6] * 3)
@@ -487,8 +496,17 @@ def test_ten_thousand_voxels_on_a_common_scheme_cost_one_design_and_one_eigenpro
     scheme, q, tau, E, taus = _gaussian_case()
     designs, eigen = [], []
     real_basis, real_spectral = mb.mapmri_basis, fit_module._spectral
-    monkeypatch.setattr(fit_module.basis, 'mapmri_basis', lambda *a, **k: (designs.append(1), real_basis(*a, **k))[1])
-    monkeypatch.setattr(fit_module, '_spectral', lambda Phi, R, A: (eigen.append(Phi.shape), real_spectral(Phi, R, A))[1])
+
+    def counting_basis(*a, **k):
+        designs.append(1)
+        return real_basis(*a, **k)
+
+    def counting_spectral(Phi, R, A):
+        eigen.append(Phi.shape)
+        return real_spectral(Phi, R, A)
+
+    monkeypatch.setattr(fit_module.basis, 'mapmri_basis', counting_basis)
+    monkeypatch.setattr(fit_module, '_spectral', counting_spectral)
     rng = np.random.default_rng(0)
     data = E + 0.01 * rng.normal(size=(10000, len(E)))
     t = time.perf_counter()
@@ -648,8 +666,17 @@ def test_1d_ten_thousand_voxels_cost_one_design_and_one_solve(monkeypatch):
     q = np.linspace(-1, 1, 41) * 2.2e5
     calls, solves = [], []
     real, real_lstsq = mb.basis_1d, np.linalg.lstsq
-    monkeypatch.setattr(fit_module.basis, 'basis_1d', lambda *a, **k: (calls.append(1), real(*a, **k))[1])
-    monkeypatch.setattr(fit_module.np.linalg, 'lstsq', lambda *a, **k: (solves.append(np.shape(a[1])), real_lstsq(*a, **k))[1])
+
+    def counting_design(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    def counting_lstsq(*a, **k):
+        solves.append(np.shape(a[1]))
+        return real_lstsq(*a, **k)
+
+    monkeypatch.setattr(fit_module.basis, 'basis_1d', counting_design)
+    monkeypatch.setattr(fit_module.np.linalg, 'lstsq', counting_lstsq)
     rng = np.random.default_rng(0)
     S = _asymmetric_signal(q) + 0.01 * (rng.normal(size=(10000, 41)) + 1j * rng.normal(size=(10000, 41)))
     t = time.perf_counter()
