@@ -43,12 +43,15 @@ def _describe(acquisition_scheme, rows):
 
 
 def _compartments(model):
-    """The leaf compartments of a model tree: through a multi-compartment or distributed model's ``models`` and an
-    occupancy-gated model's ``model``. Everything else is a leaf (a Kärger pair is one: its own forward decides)."""
+    """The leaf compartments of a model tree: through a distributed model's ``models`` and an occupancy-gated model's
+    ``model``. Everything else is a leaf, an exchange pair (Kärger, NEXI) included: its own forward decides."""
     from ..distributions.distribute_models import DistributedModel
     from ..signal_models.attenuation import OccupancyGatedModel
+    from ..signal_models.exchange_models import X0GeneralizedKarger, X1NEXI
     if isinstance(model, OccupancyGatedModel):
         yield from _compartments(model.model)
+    elif isinstance(model, (X0GeneralizedKarger, X1NEXI)):
+        yield model                                   # an exchange pair is one compartment (it is a DistributedModel)
     elif isinstance(model, DistributedModel):
         for m in model.models:
             yield from _compartments(m)

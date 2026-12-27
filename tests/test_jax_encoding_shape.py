@@ -155,7 +155,9 @@ def _nonlinear_refusal_models(harness):
     from dmipy_fit.signal_models import gaussian_models as gm
     from dmipy_fit.signal_models import plane_models as pm
     from dmipy_fit.signal_models import sphere_models as sm
+    from dmipy_fit.signal_models.exchange_models import X0GeneralizedKarger
     return {
+        "X0GeneralizedKarger": lambda: MultiCompartmentModel([X0GeneralizedKarger(gm.G1Ball(), gm.G1Ball())]),
         "C2CylinderStejskalTannerApproximation": lambda: MultiCompartmentModel(
             [cm.C2CylinderStejskalTannerApproximation()]),
         "C4CylinderGaussianPhaseApproximation": lambda: MultiCompartmentModel(
@@ -168,7 +170,8 @@ def _nonlinear_refusal_models(harness):
     }
 
 
-@pytest.mark.parametrize("name", ["C2CylinderStejskalTannerApproximation", "C4CylinderGaussianPhaseApproximation",
+@pytest.mark.parametrize("name", ["X0GeneralizedKarger", "C2CylinderStejskalTannerApproximation",
+                                  "C4CylinderGaussianPhaseApproximation",
                                   "S2SphereStejskalTannerApproximation", "P2PlaneStejskalTannerApproximation",
                                   "G3TemporalZeppelin"])
 @pytest.mark.parametrize("sch", ["ste", "pte"])
@@ -261,3 +264,31 @@ def test_spherical_mean_fraction_basis_is_refused_on_a_non_linear_scheme(harness
     model = MultiCompartmentSphericalMeanModel([gm.G1Ball(), cm.C1Stick()])
     with pytest.raises(NotImplementedError, match="C1Stick"):
         _sm_compartment_basis(model, harness.scheme("ste"))
+
+
+def test_gated_watson_bundle_on_spherical_encoding_is_its_gated_compartments(harness):
+    """NumPy has no harmonics for a gated compartment inside a bundle (it refuses); the JAX forward evaluates it. On a
+    spherical encoding the bundle is the volume-weighted sum of its compartments (no orientation enters), each
+    held to NumPy's own single gated compartment, which agrees with the closed form."""
+    from dmipy_fit.core.modeling_framework import MultiCompartmentModel
+    from dmipy_fit.distributions import distribute_models as dm
+    from dmipy_fit.jax.multicompartment_jax import build_mc_forward_fn
+    from dmipy_fit.signal_models import attenuation as att, cylinder_models as cm, gaussian_models as gm
+    scheme = harness.scheme("ste")
+    T2 = att.TransverseRelaxation
+    bundle = MultiCompartmentModel([dm.SD1WatsonDistributed(
+        [att.OccupancyGatedModel(cm.C1Stick(), [T2()]), att.OccupancyGatedModel(gm.G2Zeppelin(), [T2()])])])
+    stick = MultiCompartmentModel([att.OccupancyGatedModel(cm.C1Stick(), [T2()])])
+    zeppelin = MultiCompartmentModel([att.OccupancyGatedModel(gm.G2Zeppelin(), [T2()])])
+    p = bundle.parameter_vector_to_parameters(harness.midpoint_vector(bundle))
+    pre = "SD1WatsonDistributed_1_OccupancyGatedModel_"
+    f = float(p["SD1WatsonDistributed_1_partial_volume_0"])
+    mu = np.array([0.3, 0.2])
+    s = stick.simulate_signal(scheme, stick.parameters_to_parameter_vector(
+        OccupancyGatedModel_1_mu=mu, OccupancyGatedModel_1_lambda_par=p[pre + "1_lambda_par"],
+        OccupancyGatedModel_1_T2=p[pre + "1_T2"]))
+    z = zeppelin.simulate_signal(scheme, zeppelin.parameters_to_parameter_vector(
+        OccupancyGatedModel_1_mu=mu, OccupancyGatedModel_1_lambda_par=p[pre + "2_lambda_par"],
+        OccupancyGatedModel_1_lambda_perp=p[pre + "2_lambda_perp"], OccupancyGatedModel_1_T2=p[pre + "2_T2"]))
+    got = np.asarray(build_mc_forward_fn(bundle, scheme)(jax.numpy.asarray(harness.midpoint_vector(bundle))))
+    np.testing.assert_allclose(got, f * s + (1.0 - f) * z, rtol=0, atol=TOLERANCE)
