@@ -23,6 +23,11 @@ def _scheme(b):
     return acquisition_scheme_from_bvalues(np.array([0.0, b]), np.array([[0, 0, 1.], [0, 0, 1.]]), DELTA, BIG_DELTA)
 
 
+def _fresh_scheme(b):
+    """A scheme of its own (``_scheme`` is shared, and each model call leaves its rules in the scheme's cache)."""
+    return acquisition_scheme_from_bvalues(np.array([0.0, b]), np.array([[0, 0, 1.], [0, 0, 1.]]), DELTA, BIG_DELTA)
+
+
 def _angles_scheme(b, cosines):
     """One row per cosine ``t`` between the gradient and the axis z: gradient (sin, 0, cos)."""
     n = np.stack([np.sqrt(1 - cosines ** 2), np.zeros_like(cosines), cosines], axis=1)
@@ -157,7 +162,7 @@ def test_the_harmonics_hold_at_any_b_lambda_against_scipy_quad(name, b_lambda):
 
 
 def test_a_fixed_number_of_nodes_carries_any_b_lambda_for_a_kernel_with_the_factor():
-    scheme = _scheme(3e9)
+    scheme = _fresh_scheme(3e9)
     model = MODELS['C2']()
     for b_lambda in B_LAMBDA[2:]:
         model.rotational_harmonics_representation(scheme, lambda_par=b_lambda / 3e9, diameter=4e-6)
@@ -167,7 +172,7 @@ def test_a_fixed_number_of_nodes_carries_any_b_lambda_for_a_kernel_with_the_fact
 
 
 def test_a_fit_that_moves_lambda_meets_a_handful_of_rules_not_one_per_evaluation():
-    scheme = _scheme(60e9)
+    scheme = _fresh_scheme(60e9)
     model = MODELS['C2']()
     for lam in np.linspace(1.0e-9, 3.0e-9, 40):
         model.rotational_harmonics_representation(scheme, lambda_par=lam, diameter=4e-6)
@@ -224,7 +229,7 @@ def test_a_dispersed_kernel_is_no_narrower_than_its_dispersion(b_lambda):
     b = 3e9
     lam = b_lambda / b
     model = SD1WatsonDistributed([cm.C1Stick()])
-    scheme = _scheme(b)
+    scheme = _fresh_scheme(b)
     rh = model.rotational_harmonics_representation(
         scheme, sh_order=14, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=0.02, C1Stick_1_lambda_par=lam)[0]
     kappa = 1.0 / np.tan(0.02 * np.pi / 2.0)
