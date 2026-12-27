@@ -27,6 +27,19 @@ def _require_jax():
         )
 
 
+def _declared_btensor(scheme):
+    """The b-tensor of each measurement as the Gaussian forwards read it: ``b g g^T`` from the declared b-value and
+    direction for a linear encoding (what the forwards computed before they read the shape: the quadrature of a
+    discretised waveform carries an O(1/n_t) error in its trace), and the scheme's own tensor for a planar,
+    spherical or other encoding."""
+    from .encoding_shape import nonlinear_rows
+    B = np.array(scheme.btensor(), dtype=np.float64)
+    linear = ~nonlinear_rows(scheme) & (np.asarray(scheme.bvalues) > 0)
+    g = np.asarray(scheme.gradient_directions, dtype=np.float64)[linear]
+    B[linear] = np.asarray(scheme.bvalues, dtype=np.float64)[linear, None, None] * g[:, :, None] * g[:, None, :]
+    return B
+
+
 def scheme_to_jax(acquisition_scheme):
     """Extract acquisition scheme arrays as JAX device arrays.
 
@@ -45,6 +58,7 @@ def scheme_to_jax(acquisition_scheme):
         'bvalues': jnp.array(s.bvalues),
         'gradient_directions': jnp.array(s.gradient_directions),
         'btensor': jnp.array(s.btensor()),
+        'btensor_declared': jnp.array(_declared_btensor(s)),
     }
     if s.qvalues is not None:
         out['qvalues'] = jnp.array(s.qvalues)

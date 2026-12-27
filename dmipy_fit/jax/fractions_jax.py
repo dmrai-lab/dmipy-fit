@@ -54,6 +54,8 @@ def _nnls(phi, data, maxiter, tol):
 def _sm_compartment_basis(model, acquisition_scheme):
     """Builder: param_vector -> (N_shells, N_models) per-compartment spherical
     mean (b0 row = 1), using the JAX spherical-mean dispatch."""
+    from .encoding_shape import require_encoding_shape
+    require_encoding_shape(model, acquisition_scheme, 'the JAX spherical-mean fraction basis', spherical_mean=True)
     dispatch = _build_dispatch(model)
     b0_mask = acquisition_scheme.shell_b0_mask
     non_b0_idx = jnp.asarray(np.where(~b0_mask)[0])
