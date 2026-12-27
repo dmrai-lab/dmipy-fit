@@ -60,6 +60,8 @@ class CsdTournierJaxOptimizer(CsdTournierBatch):
     def __init__(self, acquisition_scheme, model, x0_vector=None, sh_order=8,
                  lambda_pos=1., lambda_lb=5e-4, tau=0.1, max_iter=50,
                  unity_constraint=True, init_sh_order=4, dtype=np.float32):
+        from .encoding_shape import require_linear_encoding
+        require_linear_encoding(acquisition_scheme, "solver='csd_tournier07_jax'")
         if np.dtype(dtype) == np.float64 and not jax.config.jax_enable_x64:
             raise ValueError("dtype=float64 needs jax_enable_x64; the default float32 does not")
         super().__init__(acquisition_scheme, model, x0_vector, sh_order, lambda_pos, lambda_lb, tau, max_iter,

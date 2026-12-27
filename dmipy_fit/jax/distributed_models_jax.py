@@ -60,6 +60,52 @@ def _get_hemi_verts():
     return _HEMI_VERTS_JAX
 
 
+def hemisphere_rule(degree):
+    """``(nodes (n, 3), weights (n,))``: a product Gauss-Legendre rule on the hemisphere ``z > 0`` that is exact for
+    a polynomial of the given ``degree`` in the direction, for any axis. Every integrand of the orientation average
+    is even in the direction (an encoding is quadratic in it, a Watson or Bingham density is axial), so the
+    hemisphere carries the sphere's integral."""
+    n_nodes = int(degree) // 2 + 1
+    n_nodes += n_nodes % 2                       # an even count: the nodes come in pairs +-z
+    z, w = np.polynomial.legendre.leggauss(n_nodes)
+    z, w = z[z > 0], w[z > 0]
+    n_phi = int(degree) + 1
+    n_phi += n_phi % 2                           # even: phi -> phi + pi maps the grid onto itself (the pairing +-n)
+    phi = 2.0 * np.pi * np.arange(n_phi) / n_phi
+    sin_t = np.sqrt(1.0 - z ** 2)
+    nodes = np.stack([np.outer(sin_t, np.cos(phi)), np.outer(sin_t, np.sin(phi)),
+                      np.outer(z, np.ones(n_phi))], axis=-1).reshape(-1, 3)
+    weights = np.repeat(w, n_phi) * (2.0 * np.pi / n_phi)
+    return nodes, weights
+
+
+_RULE_DEGREE_MAX = 400
+
+
+def encoding_shape_rule(model_obj, acquisition_scheme):
+    """The orientation rule of a Watson or Bingham model on a scheme with a non-linear encoding.
+
+    The degree is what the sharpest density of the declared ranges and the strongest encoding the scheme carries need
+    (the integrand is ``exp(kappa_total (n.mu)^2) * exp(-n^T M n)``, an entire function of that effective order): the
+    rule is exact for a polynomial of that degree and converges geometrically beyond it.
+    """
+    dist = model_obj.distribution
+    odi_min = float(np.min(dist.parameter_ranges['odi'])) * float(np.max(dist.parameter_scales['odi']))
+    kappa = 1.0 / np.tan(odi_min * np.pi / 2.0)
+    if 'beta_fraction' in dist.parameter_ranges:
+        kappa *= 1.0 + float(np.max(dist.parameter_ranges['beta_fraction']))
+    lam = 0.0
+    for m in model_obj.models:
+        base = getattr(m, 'model', m)                    # an occupancy-gated compartment: its diffusion model
+        for name, rng in base.parameter_ranges.items():
+            if name.startswith('lambda'):
+                lam = max(lam, float(np.max(rng)) * float(np.max(base.parameter_scales[name])))
+    exponent = float(np.max(np.trace(np.asarray(acquisition_scheme.btensor()), axis1=1, axis2=2))) * lam
+    total = kappa + exponent
+    degree = int(np.ceil(total + 10.0 * np.sqrt(total + 1.0) + 12.0))
+    return hemisphere_rule(min(degree, _RULE_DEGREE_MAX))
+
+
 # ---------------------------------------------------------------------------
 # Rotation matrix helpers (Bingham second axis) — unchanged
 # ---------------------------------------------------------------------------
@@ -544,12 +590,22 @@ def _signal_along_direction(model_obj, inner_jax_fns_dict):
     return signal_at
 
 
-def build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict):
+def _orientation_rule(rule):
+    """``(nodes, weights)`` of the numerical orientation integral: the stored 362-vertex hemisphere with equal weights
+    (the default), or the ``rule`` given (see :func:`hemisphere_rule`)."""
+    if rule is None:
+        verts = _get_hemi_verts()
+        return verts, jnp.ones(verts.shape[0])
+    nodes, weights = rule
+    return jnp.asarray(nodes), jnp.asarray(weights)
+
+
+def build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict, rule=None):
     """Numerical-integration Watson forward function (fallback).
 
     Used when inner models lack JAX RH functions (e.g. C2/C3/C4 cylinders).
     """
-    hemi_verts_jax = _get_hemi_verts()
+    hemi_verts_jax, node_weights = _orientation_rule(rule)
 
     watson_mu_key  = model_obj._inverted_parameter_map[(model_obj.distribution, 'mu')]
     watson_odi_key = model_obj._inverted_parameter_map[(model_obj.distribution, 'odi')]
@@ -565,6 +621,7 @@ def build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict):
         kappa   = 1.0 / jnp.tan(odi * jnp.pi / 2.0)
         cos_sq  = jnp.dot(hemi_verts_jax, mu_cart) ** 2
         w_unnorm = jnp.exp(kappa * cos_sq)
+        w_unnorm = w_unnorm * node_weights
         weights  = w_unnorm / jnp.sum(w_unnorm)
 
         N_meas = scheme_jax['bvalues'].shape[0]
@@ -575,9 +632,9 @@ def build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict):
     return watson_distributed_fn
 
 
-def build_bingham_distributed_jax_fn(model_obj, inner_jax_fns_dict):
+def build_bingham_distributed_jax_fn(model_obj, inner_jax_fns_dict, rule=None):
     """Numerical-integration Bingham forward function (fallback)."""
-    hemi_verts_jax = _get_hemi_verts()
+    hemi_verts_jax, node_weights = _orientation_rule(rule)
 
     bingham_mu_key           = model_obj._inverted_parameter_map[
         (model_obj.distribution, 'mu')]
@@ -608,6 +665,7 @@ def build_bingham_distributed_jax_fn(model_obj, inner_jax_fns_dict):
         cos_sq1  = jnp.dot(hemi_verts_jax, mu_cart)  ** 2
         cos_sq2  = jnp.dot(hemi_verts_jax, mu_beta)  ** 2
         w_unnorm = jnp.exp(kappa * cos_sq1 + beta * cos_sq2)
+        w_unnorm = w_unnorm * node_weights
         weights  = w_unnorm / jnp.sum(w_unnorm)
 
         N_meas = scheme_jax['bvalues'].shape[0]

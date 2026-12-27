@@ -77,6 +77,8 @@ class CsdOsqpOptimizer:
 
     def __init__(self, acquisition_scheme, model, x0_vector=None, sh_order=8,
                  unity_constraint=True, lambda_lb=0., maxiter=4000, tol=1e-4):
+        from .encoding_shape import require_linear_encoding
+        require_linear_encoding(acquisition_scheme, "solver='csd_jax'")
         self.model = model
         self.acquisition_scheme = acquisition_scheme
         self.sh_order = sh_order

@@ -84,6 +84,8 @@ def build_dti_fitter(scheme, b_max=None, dtype=None):
         mu_sph     : jnp.array (N_vox, 2)      — (theta, phi) radians
         fa         : jnp.array (N_vox,)         — FA [0, 1]
     """
+    from .encoding_shape import require_linear_encoding
+    require_linear_encoding(scheme, 'build_dti_fitter (the log-linear tensor fit)')
     if dtype is None:
         dtype = jnp.float32
 

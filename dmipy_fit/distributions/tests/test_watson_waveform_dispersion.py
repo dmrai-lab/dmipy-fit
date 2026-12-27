@@ -340,9 +340,11 @@ def test_bingham_accepts_a_fixed_order_kernel():
     scheme = _scheme([[1.0, 0.0, 0.0]], *CASES[1])
     got = SD2BinghamDistributed([_fixed_order_stick()])
     ref = SD2BinghamDistributed([C1Stick()])
-    value = got(scheme, **_bingham_kw(got))
+    with pytest.warns(UserWarning, match="'.*' has no truncation bound"):
+        value = got(scheme, **_bingham_kw(got))
     assert value.shape == (1,) and 0 < value[0] <= 1
-    np.testing.assert_allclose(value, ref(scheme, **_bingham_kw(ref)), rtol=0, atol=1e-14)   # the same order 8
+    # the kernel's order 8 against the order the bound asks for: within the truncation of 8 (as the Watson one below)
+    np.testing.assert_allclose(value, ref(scheme, **_bingham_kw(ref)), rtol=0, atol=1e-3)
 
 
 def test_watson_keeps_the_fixed_order_of_a_kernel_that_takes_none():

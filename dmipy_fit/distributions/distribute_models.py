@@ -1,6 +1,7 @@
 import copy
 import inspect
 import warnings
+import weakref
 from collections import OrderedDict
 from itertools import chain
 from typing import Any
@@ -14,10 +15,14 @@ from ..core.signal_model_properties import (
 from ..signal_models._kernel_lm import even_order
 from ..utils import utils
 from ..utils.sh_analytical import (
-    DENSITY_TOP_ORDER, MIN_TRUNCATION_TOLERANCE, bingham_energy_per_order, watson_sh_stable, watson_truncation_bound,
+    DENSITY_TOP_ORDER, MIN_TRUNCATION_TOLERANCE, bingham_energy_per_order, truncation_bound, watson_sh_stable,
     watson_zonal_ratios_stable)
 from ..utils.spherical_convolution import sh_convolution
 from ..utils.utils import T1_tortuosity, add_linked_parameters, parameter_equality
+
+# (scheme -> kind of warning -> the models already warned about it), weak on both sides: a deleted model or scheme leaves no mark that a
+# later object of the same id() could inherit
+_WARNED: "weakref.WeakKeyDictionary[Any, dict[str, weakref.WeakSet[Any]]]" = weakref.WeakKeyDictionary()
 
 __all__ = [
     'DistributedModel',
@@ -587,18 +592,25 @@ class DistributedModel:
                                    distribution_parameters, odf_lm):
         """``int E(n) w(n) dOmega`` of one compartment on a waveform scheme: ``E_lm . w_lm`` at the order the
         distribution requires (see above)."""
-        if not isinstance(self.distribution, distributions.SD1Watson) or not self._kernel_takes_order(model):
+        bounded = isinstance(self.distribution, (distributions.SD1Watson, distributions.SD2Bingham))
+        if not bounded or not self._kernel_takes_order(model):
             # no bound for this pair: the kernel's own fixed order (8 for the built-in kernels), as before
             if self.l_max is not None:
                 raise ValueError(
                     "{}: l_max={} was requested, but '{}' has no order to set here (its signal_lm takes no l_max, or "
-                    "it gives no signal_squared_integral) or the distribution is not a Watson".format(
+                    "it gives no signal_squared_integral) or the distribution is neither a Watson nor a Bingham".format(
                         type(self).__name__, self.l_max, model_name))
             E_lm = model.signal_lm(acquisition_scheme, **parameters)
             n = min(E_lm.shape[1], len(odf_lm))
+            if self._first_warning_of(acquisition_scheme, 'unbounded'):
+                warnings.warn(
+                    "{}: '{}' has no truncation bound on a waveform scheme (its signal_lm takes no l_max, or it gives no "
+                    "signal_squared_integral): the density is expanded to the {} coefficients the kernel gives, with "
+                    "no bound on the error left.".format(type(self).__name__, model_name, n), UserWarning, stacklevel=3)
             return E_lm[:, :n] @ odf_lm[:n]
         kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
-        mu_cart = utils.unitsphere2cart_1d(distribution_parameters['mu'])
+        # the density's energy above each order, the same for a Watson and a Bingham (``beta_fraction`` 0 is a Watson)
+        tail = self._distribution_tail_energy(distribution_parameters, DENSITY_TOP_ORDER)
         sq = model.signal_squared_integral(acquisition_scheme, **parameters)
         tol = self.sh_tolerance
         if self.l_max is not None:
@@ -608,31 +620,40 @@ class DistributedModel:
         bound = np.inf
         for L in candidates:
             E_lm = model.signal_lm(acquisition_scheme, l_max=L, **parameters)
-            bound_row = watson_truncation_bound(E_lm, sq, kappa, L)
+            bound_row = truncation_bound(E_lm, sq, tail[L // 2] if L // 2 < len(tail) else 0.0, L)
             bound = float(np.max(bound_row))
             if bound <= tol:
-                # the Watson coefficients by quadrature: the upward recurrence of the analytic ones loses every
-                # digit above order ~24 at small kappa
-                w_lm = watson_sh_stable(mu_cart, kappa, L)
-                S = E_lm @ w_lm
-                return self._checked_attenuation(
-                    S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
-        # the bound is not met at the ceiling (or at the order the user chose): the last order is taken and said so, once
-        self._warn_truncation(
-            acquisition_scheme, model_name, kappa, None, L, bound, tol,
-            "l_max={} was chosen".format(self.l_max) if self.l_max is not None else
-            "no order up to {} meets it".format(self._WAVEFORM_L_MAX_CEILING))
-        w_lm = watson_sh_stable(mu_cart, kappa, L)
+                break
+        else:
+            # the bound is not met at the ceiling (or at the order the user chose): the last order is taken and said so, once
+            self._warn_truncation(
+                acquisition_scheme, model_name, kappa, None, L, bound, tol,
+                "l_max={} was chosen".format(self.l_max) if self.l_max is not None else
+                "no order up to {} meets it".format(self._WAVEFORM_L_MAX_CEILING))
+        # the density's coefficients by quadrature: the upward recurrence of the analytic Watson ones loses every digit
+        # above order ~24 at small kappa
+        if isinstance(self.distribution, distributions.SD1Watson):
+            w_lm = watson_sh_stable(utils.unitsphere2cart_1d(distribution_parameters['mu']), kappa, L)
+        else:
+            w_lm = np.asarray(self.distribution.spherical_harmonics_representation(
+                sh_order=L, **distribution_parameters))
         S = E_lm @ w_lm
         return self._checked_attenuation(S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
+
+    def _first_warning_of(self, acquisition_scheme, kind):
+        """True the first time this model warns of ``kind`` for this scheme, False after. The mark is held weakly by the
+        scheme and by the model: a model or scheme deleted and one that later gets its ``id()`` do not share it."""
+        seen = _WARNED.setdefault(acquisition_scheme, {}).setdefault(kind, weakref.WeakSet())
+        if self in seen:
+            return False
+        seen.add(self)
+        return True
 
     def _warn_truncation(self, acquisition_scheme, model_name, kappa, b, order, bound, tol, reason):
         """ONE ``UserWarning`` per model and scheme: the harmonic order is what ``reason`` allows and the truncation bound
         left is ``bound`` (above ``tol``). An evaluation inside a parameter's range never raises (a fit visits all of it)."""
-        seen = acquisition_scheme.__dict__.setdefault('_truncation_warned', set())    # ids of models (a scheme is pickled)
-        if id(self) in seen:
+        if not self._first_warning_of(acquisition_scheme, 'truncation'):
             return
-        seen.add(id(self))
         warnings.warn(
             "{}: '{}' at kappa={:.4g}{}: {}; harmonic order {} leaves a truncation bound of {:.3g}, above "
             "sh_tolerance={:g}. The signal carries up to that error (and is within the physical range). Relax the "
