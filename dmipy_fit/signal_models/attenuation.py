@@ -309,6 +309,12 @@ class OccupancyGatedModel(ModelProperties, AnisotropicSignalModelProperties):
         self._parameter_types = OrderedDict(
             [(k, base_t[k]) for k in self._base_names] + list(ft.items()))
 
+    def _axial_diffusivity(self, kwargs):
+        """The base compartment's: every factor of a gate is an attenuation (relaxation, surface relaxivity: modulus at
+        most one), so ``|E| <= |E_base| <= exp(-b lambda_ax u^2)`` wherever the base carries that factor."""
+        base = getattr(self.model, '_axial_diffusivity', None)
+        return None if base is None else base({k: kwargs.get(k) for k in self._base_names})
+
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         base_params = {k: kwargs.get(k) for k in self._base_names}
         for k in self._base_bypass:

@@ -451,6 +451,8 @@ class X0GeneralizedKarger(DistributedModel, AnisotropicSignalModelProperties):
         """
         from scipy.special import legendre as legendre_poly
 
+        kwargs = dict(kwargs)
+        requested_order = kwargs.pop('sh_order', None)      # the highest order asked for (a dispersion's bound needs more)
         kwargs = self.add_linked_parameters_to_parameters(kwargs)
 
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
@@ -460,15 +462,15 @@ class X0GeneralizedKarger(DistributedModel, AnisotropicSignalModelProperties):
                 "with shell_delta and shell_Delta."
             )
 
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         n_shells     = len(list(rh_scheme.shell_sh_orders))
         rh_array     = np.zeros((n_shells, max_sh_order // 2 + 1))
 
         f     = float(kwargs['f'])
         kappa = float(kwargs['kappa'])
 
-        # GL nodes on [0,1]; fibre fixed at z, gradient sweeps elevation θ
-        n_quad = 32
+        # GL nodes on [0,1]; fibre fixed at z, gradient sweeps elevation θ; one more node per order above 16
+        n_quad = max(32, max_sh_order + 16)
         xi, omega = np.polynomial.legendre.leggauss(n_quad)
         u_nodes = (xi + 1.0) / 2.0          # cos θ ∈ [0, 1]
         w_nodes = omega / 2.0                # Jacobian
@@ -497,7 +499,7 @@ class X0GeneralizedKarger(DistributedModel, AnisotropicSignalModelProperties):
 
             E_u = exchange.karger(R1_u, R2_u, kappa, f, t_d)
 
-            for l_half in range(sh_order // 2 + 1):
+            for l_half in range((requested_order or sh_order) // 2 + 1):
                 l     = 2 * l_half
                 P_l   = legendre_poly(l)(u_nodes)
                 integ = np.dot(w_nodes, E_u * P_l)

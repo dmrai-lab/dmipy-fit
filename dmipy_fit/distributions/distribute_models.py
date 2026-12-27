@@ -1,16 +1,21 @@
 import copy
 import inspect
+import warnings
 from collections import OrderedDict
 from itertools import chain
 from typing import Any
 
 import numpy as np
+from scipy.special import eval_legendre
 
 from . import distributions
-from ..core.signal_model_properties import AnisotropicSignalModelProperties
+from ..core.signal_model_properties import (
+    AnisotropicSignalModelProperties, largest_diffusivity, zonal_harmonics_by_quadrature)
 from ..signal_models._kernel_lm import even_order
 from ..utils import utils
-from ..utils.sh_analytical import MIN_TRUNCATION_TOLERANCE, watson_sh_stable, watson_truncation_bound
+from ..utils.sh_analytical import (
+    DENSITY_TOP_ORDER, MIN_TRUNCATION_TOLERANCE, bingham_energy_per_order, watson_sh_stable, watson_truncation_bound,
+    watson_zonal_ratios_stable)
 from ..utils.spherical_convolution import sh_convolution
 from ..utils.utils import T1_tortuosity, add_linked_parameters, parameter_equality
 
@@ -381,6 +386,53 @@ class DistributedModel:
         """
         return copy.copy(self)
 
+    def _quadrature_rotational_harmonics(self, acquisition_scheme, kwargs):
+        """The harmonics of this model's signal along z (``kwargs`` pin its axis): Gauss-Legendre in cos(theta) over
+        as many angles as the kernel's width asks (``zonal_harmonics_by_quadrature``)."""
+        kwargs = dict(kwargs)
+        sh_order = kwargs.pop('sh_order', None)
+        return zonal_harmonics_by_quadrature(
+            lambda rh_scheme: self(rh_scheme, **kwargs), acquisition_scheme, type(self).__name__, sh_order,
+            diffusivity=largest_diffusivity(kwargs), axial_diffusivity=self._axial_diffusivity(kwargs),
+            exponent_cap=self._exponent_cap(kwargs))
+
+    def _axial_diffusivity(self, kwargs):
+        """The smallest ``lambda_ax`` of the models this one sums or averages without spreading their axes (a bundle of
+        fixed axes; ``|sum f_i E_i| <= sum f_i |E_i| <= exp(-b min lambda_i u^2)`` for fractions summing to one), or
+        ``None`` where one of them has no such factor or the distribution spreads the axes (a Watson or Bingham: the
+        spread widens the kernel beyond ``exp(-b lambda u^2)``)."""
+        if getattr(self, 'distribution', None) is not None:
+            return None
+        kwargs = self.add_linked_parameters_to_parameters(dict(kwargs))
+        values = []
+        for model in self.models:
+            inner = {p: kwargs.get(self._inverted_parameter_map[(model, p)]) for p in model.parameter_ranges}
+            value = getattr(model, '_axial_diffusivity', lambda _kwargs: None)(inner)
+            if value is None:
+                return None
+            values.append(value)
+        return min(values) if values else None
+
+    # A dispersed kernel is the inner kernel smoothed by the density: Funk-Hecke, its harmonics are the inner ones times
+    # the density's ``r_l``, which fall as ``exp(-l (l + 1) / (4 kappa))`` for a Watson of concentration kappa (a Bingham's
+    # concentrations are at most kappa, its coefficients no wider). Above ``l = sqrt(84 kappa)`` less than 1e-9 is left,
+    # however narrow the inner kernel. The harmonics of ``exp(-e u^2)`` reach about ``9 sqrt(e)`` (what the node count of
+    # ``quadrature_nodes`` is made for), so a dispersed kernel is carried by the nodes of ``e = 84 kappa / 81``: the cap
+    # is four times that, ``4 kappa``, and no more nodes are spent on the inner kernel's width.
+    _DISPERSION_EXPONENT_PER_KAPPA = 4.0
+
+    def _exponent_cap(self, kwargs):
+        """The largest exponent ``b lambda`` of this model's kernel on the interval: ``4 kappa`` of a Watson or Bingham
+        density (above), ``None`` where there is no such density."""
+        distribution = getattr(self, 'distribution', None)
+        if not isinstance(distribution, (distributions.SD1Watson, distributions.SD2Bingham)):
+            return None
+        odi = kwargs.get(self._inverted_parameter_map[(distribution, 'odi')])
+        if odi is None:
+            return None
+        kappa = float(np.max(distributions.odi2kappa(np.asarray(odi, dtype=float))))
+        return self._DISPERSION_EXPONENT_PER_KAPPA * kappa
+
     def _set_required_acquisition_parameters(self):
         self._required_acquisition_parameters = []
         for model in self.models:
@@ -473,12 +525,19 @@ class DistributedModel:
     # within ``sh_tolerance`` for every measurement. Other distributions have no such bound here and keep the
     # order 8 their waveform path always used.
     distribution: Any          # set by the concrete distributed model
+    models: list[Any]          # the compartments, set by the concrete distributed model
     l_max = None
     sh_tolerance = DEFAULT_SH_TOLERANCE
     # never below 8, the order the waveform path always used: where it already meets the tolerance the values do not
     # move (a lower order within the tolerance would only add truncation error to a value that was closer)
     _WAVEFORM_L_MAX_FLOOR = 8
-    _WAVEFORM_L_MAX_CEILING = 40   # the cost of the kernel's coefficients grows with the order
+    # The order the declared range needs (odi 0.02 to 0.99, beta_fraction 0 to 1, b up to 150 ms/um^2, lambda up to
+    # 3 um^2/ms; a stick, the narrowest kernel): the smallest order within 1e-4 of the truncation bound is at most 32,
+    # and 44 within the lowest tolerance admitted (1e-7). Beyond the range, or a tolerance below that, the ceiling's order
+    # is taken and a warning says what bound is left. The cost of the kernel's coefficients grows with the order.
+    _WAVEFORM_L_MAX_CEILING = 48
+    _ANALYTIC_WATSON_MAX_ORDER = 14   # the Watson recurrence of dmipy-analytic holds to here (it loses digits above ~24)
+    _FIRST_PASS_ORDER = 20         # the PGSE path's first look at the kernels' spectrum (clinical weighting stops here)
 
     @staticmethod
     def _kernel_takes_order(model):
@@ -558,16 +617,29 @@ class DistributedModel:
                 S = E_lm @ w_lm
                 return self._checked_attenuation(
                     S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
-        if self.l_max is not None:
-            raise ValueError(
-                "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
-                "raise l_max (up to {}) or the tolerance.".format(
-                    type(self).__name__, self.l_max, tol, model_name, kappa, bound, self._WAVEFORM_L_MAX_CEILING))
-        raise ValueError(
-            "{}: no l_max up to {} meets sh_tolerance={:g} for '{}' at kappa={:.4g} (bound {:.3g} at l_max={}); "
-            "relax the tolerance or use a smaller kappa.".format(
-                type(self).__name__, self._WAVEFORM_L_MAX_CEILING, tol, model_name, kappa, bound,
-                self._WAVEFORM_L_MAX_CEILING))
+        # the bound is not met at the ceiling (or at the order the user chose): the last order is taken and said so, once
+        self._warn_truncation(
+            acquisition_scheme, model_name, kappa, None, L, bound, tol,
+            "l_max={} was chosen".format(self.l_max) if self.l_max is not None else
+            "no order up to {} meets it".format(self._WAVEFORM_L_MAX_CEILING))
+        w_lm = watson_sh_stable(mu_cart, kappa, L)
+        S = E_lm @ w_lm
+        return self._checked_attenuation(S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
+
+    def _warn_truncation(self, acquisition_scheme, model_name, kappa, b, order, bound, tol, reason):
+        """ONE ``UserWarning`` per model and scheme: the harmonic order is what ``reason`` allows and the truncation bound
+        left is ``bound`` (above ``tol``). An evaluation inside a parameter's range never raises (a fit visits all of it)."""
+        seen = acquisition_scheme.__dict__.setdefault('_truncation_warned', set())    # ids of models (a scheme is pickled)
+        if id(self) in seen:
+            return
+        seen.add(id(self))
+        warnings.warn(
+            "{}: '{}' at kappa={:.4g}{}: {}; harmonic order {} leaves a truncation bound of {:.3g}, above "
+            "sh_tolerance={:g}. The signal carries up to that error (and is within the physical range). Relax the "
+            "tolerance, or use a larger odi (smaller concentration), a lower b, or raise the ceiling "
+            "(_WAVEFORM_L_MAX_CEILING).".format(
+                type(self).__name__, model_name, kappa, '' if b is None else ", b = {:g} s/m^2".format(b), reason, order,
+                bound, tol), UserWarning, stacklevel=3)
 
     def sh_convolved_model(self, acquisition_scheme, **kwargs):
         """
@@ -601,8 +673,10 @@ class DistributedModel:
                 (self.distribution, parameter)
             ]
             distribution_parameters[parameter] = kwargs.get(parameter_name)
-        sh_distribution = self.distribution.spherical_harmonics_representation(
-            **distribution_parameters)
+        adaptive = (not (hasattr(acquisition_scheme, '_G') and acquisition_scheme._G is not None)
+                    and isinstance(self.distribution, (distributions.SD1Watson, distributions.SD2Bingham)))
+        if not adaptive:
+            sh_distribution = self.distribution.spherical_harmonics_representation(**distribution_parameters)
 
         if len(self.models) > 1:
             partial_volumes = [
@@ -663,8 +737,10 @@ class DistributedModel:
             return E
 
         # --- PGSE path: classical rotational-harmonics convolution ---
-        rh_models = 0.
-        vf_t2_pairs = []  # (volume_fraction, T2) for compartments with T2
+        # an adaptive order follows the truncation bound (see ``_pgse_shell_orders``): the kernels' harmonics to a
+        # first order, and to the ceiling only where that cannot show the bound met; the distribution's up to the
+        # order the shells end up needing
+        compartments = []     # (name, model, parameters, volume fraction)
         for model_name, model, partial_volume in zip(
                 self.model_names, self.models,
                 chain(partial_volumes, [None])
@@ -684,18 +760,49 @@ class DistributedModel:
                     remaining_volume_fraction - volume_fraction)
             else:
                 volume_fraction = remaining_volume_fraction
+            compartments.append((model_name, model, parameters, volume_fraction))
 
-            rh_model = model.rotational_harmonics_representation(
-                acquisition_scheme, **parameters)
-            T2 = parameters.get('T2')
-            if (T2 is not None and
-                    not np.isnan(np.asarray(T2, dtype=float).flat[0]) and
-                    acquisition_scheme.TE is not None):
-                dwi_TEs = acquisition_scheme.shell_TE[
-                    acquisition_scheme.unique_dwi_indices]
-                rh_model = rh_model * np.exp(-dwi_TEs / T2)[:, None]
-                vf_t2_pairs.append((volume_fraction, T2))
-            rh_models = rh_models + volume_fraction * rh_model
+        def harmonics(order):
+            """(harmonics summed over the compartments, each compartment's own, (volume fraction, T2) pairs)."""
+            asked = {} if order is None else {'sh_order': order}
+            rh_models = 0.
+            kernels = []      # (name, harmonics before the volume fraction and T2)
+            vf_t2_pairs = []  # (volume_fraction, T2) for compartments with T2
+            for model_name, model, parameters, volume_fraction in compartments:
+                rh_model = model.rotational_harmonics_representation(
+                    acquisition_scheme, **parameters, **asked)
+                kernels.append((model_name, rh_model))
+                T2 = parameters.get('T2')
+                if (T2 is not None and
+                        not np.isnan(np.asarray(T2, dtype=float).flat[0]) and
+                        acquisition_scheme.TE is not None):
+                    dwi_TEs = acquisition_scheme.shell_TE[
+                        acquisition_scheme.unique_dwi_indices]
+                    rh_model = rh_model * np.exp(-dwi_TEs / T2)[:, None]
+                    vf_t2_pairs.append((volume_fraction, T2))
+                if order is not None and rh_model.shape[1] < order // 2 + 1:
+                    # a kernel with a fixed order of its own: nothing above it (its bound is checked, see
+                    # ``_pgse_shell_orders``), not the order-0 term broadcast over the missing columns
+                    rh_model = np.pad(rh_model, ((0, 0), (0, order // 2 + 1 - rh_model.shape[1])))
+                rh_models = rh_models + volume_fraction * rh_model
+            return rh_models, kernels, vf_t2_pairs
+
+        shell_orders = {shell: int(acquisition_scheme.shell_sh_orders[shell])
+                        for shell in acquisition_scheme.unique_dwi_indices}
+        if adaptive:
+            fixed = getattr(self, 'l_max', None)
+            ceiling = max(self._WAVEFORM_L_MAX_CEILING, int(fixed) if fixed is not None else 0)
+            for top in ((ceiling,) if fixed is not None else (self._FIRST_PASS_ORDER, ceiling)):
+                rh_models, kernels, vf_t2_pairs = harmonics(top)
+                orders = self._pgse_shell_orders(
+                    acquisition_scheme, kernels, distribution_parameters, shell_orders, top, final=top == ceiling)
+                if orders is not None:
+                    break
+            shell_orders = orders
+            if not isinstance(self.distribution, distributions.SD1Watson):
+                sh_distribution = self._distribution_sh(distribution_parameters, max(shell_orders.values()))
+        else:
+            rh_models, kernels, vf_t2_pairs = harmonics(None)
 
         E = np.ones(acquisition_scheme.number_of_measurements)
         # apply T2 weighting to b0 measurements (DWI shells handled via rh_model)
@@ -706,15 +813,137 @@ class DistributedModel:
                 vf * np.exp(-b0_TEs / t2) for vf, t2 in vf_t2_pairs)
             total_vf_with_t2 = sum(vf for vf, _ in vf_t2_pairs)
             E[b0_mask] = total_t2_vf_weighted + (1. - total_vf_with_t2)
+        zonal = adaptive and isinstance(self.distribution, distributions.SD1Watson)
+        if zonal:
+            # a Watson density is zonal about mu: the addition theorem sum_m Y_lm(g) Y_lm(mu) = (2l+1)/4pi P_l(g.mu)
+            # turns the convolution into S(g) = sum_l rh_l r_l sqrt((2l+1)/4pi) P_l(g.mu), no harmonics of g or mu
+            kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+            mu_cart = utils.unitsphere2cart_1d(distribution_parameters['mu'])
+            degrees = np.arange(0, max(shell_orders.values()) + 1, 2)
+            zonal_weights = watson_zonal_ratios_stable(kappa, degrees[-1]) * np.sqrt((2.0 * degrees + 1.0) / (4.0 * np.pi))
         for i, shell_index in enumerate(acquisition_scheme.unique_dwi_indices):
             shell_mask = acquisition_scheme.shell_indices == shell_index
-            sh_mat = acquisition_scheme.shell_sh_matrices[shell_index]
-            sh_order = int(acquisition_scheme.shell_sh_orders[shell_index])
+            sh_order = shell_orders[shell_index]
+            if zonal:
+                n = sh_order // 2 + 1
+                cosines = acquisition_scheme.gradient_directions[shell_mask] @ mu_cart
+                E[shell_mask] = eval_legendre(degrees[:n, None], cosines[None, :]).T @ (
+                    rh_models[i, :n] * zonal_weights[:n])
+                continue
+            sh_mat = self._shell_sh_matrix(acquisition_scheme, shell_index, sh_order, shell_mask)
             E_dispersed_sh = sh_convolution(
                 sh_distribution, rh_models[i, :sh_order // 2 + 1])
             E[shell_mask] = np.dot(sh_mat[:, :len(E_dispersed_sh)],
                                    E_dispersed_sh)
         return E
+
+    # --- the harmonic order of the PGSE path ---------------------------------------------------------------
+    # The shell's own order (from its b) stays the floor. Above it the order is the smallest even L whose truncation
+    # bound sqrt(W(L) R(L)) is within ``sh_tolerance``, W the distribution's energy above L and R the kernel's
+    # (Cauchy-Schwarz on the orders above L, as for a waveform scheme), for every shell and compartment, up to the
+    # ceiling. R(L) is the kernel's zonal energy between L and the ceiling plus the geometric continuation of its last
+    # step. Where even the ceiling does not meet it the model is refused, naming the b up to which it holds.
+
+    def _distribution_sh(self, distribution_parameters, order):
+        """The density's Tournier coefficients to ``order`` (a Watson one by quadrature, accurate at every order)."""
+        if isinstance(self.distribution, distributions.SD1Watson) and order > self._ANALYTIC_WATSON_MAX_ORDER:
+            kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+            return watson_sh_stable(utils.unitsphere2cart_1d(distribution_parameters['mu']), kappa, order)
+        return np.asarray(self.distribution.spherical_harmonics_representation(sh_order=order, **distribution_parameters))
+
+    @staticmethod
+    def _energy_per_order(coefficients, top):
+        """The squared norm of each even order 0, 2, ..., ``top`` of a Tournier coefficient vector."""
+        energy, start = [], 0
+        for order in range(0, top + 1, 2):
+            n = 2 * order + 1
+            energy.append(float(np.sum(np.square(coefficients[start:start + n]))))
+            start += n
+        return np.array(energy)
+
+    def _distribution_tail_energy(self, distribution_parameters, top):
+        """``W[k]``, the energy of the density above order ``2k``, for ``k = 0 .. top / 2``. The energy per order is known
+        to order 160 for a Watson density (``(2 l + 1) r_l^2 / 4 pi``) and for a Bingham one (the squared norm of its
+        coefficients by quadrature, :func:`~dmipy_fit.utils.sh_analytical.bingham_energy_per_order`); above 160 less than
+        1e-30 is left for the concentrations of the declared range (odi 0.02 and up)."""
+        kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+        if isinstance(self.distribution, distributions.SD1Watson):
+            orders = np.arange(0, DENSITY_TOP_ORDER + 1, 2)
+            energy = (2.0 * orders + 1.0) / (4.0 * np.pi) * watson_zonal_ratios_stable(kappa, DENSITY_TOP_ORDER) ** 2
+        else:
+            beta_fraction = float(np.asarray(distribution_parameters['beta_fraction']).flat[0])
+            energy = bingham_energy_per_order(kappa, kappa * (1.0 - beta_fraction), DENSITY_TOP_ORDER)
+        above = np.cumsum(energy[::-1])[::-1]
+        above = np.r_[above[1:], 0.0]
+        return above[:top // 2 + 1]
+
+    def _pgse_shell_orders(self, acquisition_scheme, kernels, distribution_parameters, floor, top, final):
+        """The order of each shell, or ``None`` where the kernels known to order ``top`` cannot show the bound met and
+        ``top`` is not yet the ceiling (``final``: take the order ``top`` and warn, once, what bound is left).
+
+        A kernel that gives fewer columns than ``top`` asks (its harmonics stop at an order of its own: a stored tissue
+        response, an isotropic one) is held to the bound of the columns it does give, and warned about the same way where
+        that is not met; it never asks for a second pass, which it could not answer."""
+        tol = self.sh_tolerance if hasattr(self, 'sh_tolerance') else DEFAULT_SH_TOLERANCE
+        tail_w = self._distribution_tail_energy(distribution_parameters, top)
+        shells = list(acquisition_scheme.unique_dwi_indices)
+        orders = dict(floor)
+        fixed = getattr(self, 'l_max', None)
+        unmet = []          # (bound, compartment, shell index, order, reason)
+        for model_name, rh in kernels:
+            columns = rh.shape[1]
+            kernel_top = min(top, 2 * (columns - 1))
+            limited = kernel_top < top
+            for i, shell in enumerate(shells):
+                energy = rh[i, :kernel_top // 2 + 1] ** 2           # E_l0^2 = rh_l^2 (zonal)
+                if len(energy) > 1:
+                    prev, last = energy[-2], energy[-1]
+                    ratio = min(last / prev, 0.99) if prev > 0 else 0.0
+                else:
+                    last, ratio = energy[-1], 0.0
+                extra = last * ratio / (1.0 - ratio)
+                tail_r = np.cumsum(energy[::-1])[::-1]
+                tail_r = np.r_[tail_r[1:], 0.0] + extra       # R above order 2k
+                bound = np.sqrt(tail_w[:len(tail_r)] * tail_r)
+                if fixed is not None:
+                    candidates = [int(fixed)] if int(fixed) <= kernel_top else [kernel_top]
+                else:
+                    candidates = list(range(min(floor[shell], kernel_top), kernel_top + 1, 2))
+                for L in candidates:
+                    if bound[L // 2] <= tol:
+                        orders[shell] = max(orders[shell], L)
+                        break
+                else:
+                    if not final and not limited:
+                        return None
+                    L = candidates[-1] if len(candidates) else kernel_top
+                    orders[shell] = max(orders[shell], L)
+                    if limited:
+                        reason = "its kernel's harmonics stop at order {}".format(kernel_top)
+                    elif fixed is not None:
+                        reason = "l_max={} was chosen".format(fixed)
+                    else:
+                        reason = "no order up to {} meets it".format(top)
+                    unmet.append((float(bound[L // 2]), model_name, shell, L, reason))
+        if unmet:       # before the ceiling only a kernel with an order of its own gets here (any other asks for the next pass)
+            bound, model_name, shell, L, reason = max(unmet)
+            kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+            self._warn_truncation(
+                acquisition_scheme, model_name, kappa, float(acquisition_scheme.shell_bvalues[shell]), L, bound, tol,
+                reason)
+        return orders
+
+    @staticmethod
+    def _shell_sh_matrix(acquisition_scheme, shell_index, sh_order, shell_mask):
+        """The shell's observation matrix at ``sh_order``: the scheme's own where it has that order."""
+        if sh_order == int(acquisition_scheme.shell_sh_orders[shell_index]):
+            return acquisition_scheme.shell_sh_matrices[shell_index]
+        from ..utils.sh_basis import real_sh_tournier
+        cache = acquisition_scheme.__dict__.setdefault('_raised_order_sh_matrices', {})
+        key = (shell_index, sh_order)
+        if key not in cache:
+            cache[key] = real_sh_tournier(sh_order, acquisition_scheme.gradient_directions[shell_mask])
+        return cache[key]
 
     def integrated_model(self, acquisition_scheme, **kwargs):
         """
@@ -864,23 +1093,9 @@ class BundleModel(DistributedModel, AnisotropicSignalModelProperties):
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        rh_scheme.rotational_harmonics_scheme = rh_scheme
         for param in self.mu_params:
             kwargs.update({param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
@@ -962,27 +1177,10 @@ class SD1WatsonDistributed(DistributedModel, AnisotropicSignalModelProperties):
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        rh_scheme.rotational_harmonics_scheme = rh_scheme
-        # Isotropic distributed compartments (e.g. a Gamma-distributed sphere)
-        # have no orientation parameter, so mu_param is never set. Their signal
-        # is orientation-independent -> the RH kernel is the l=0 term and no mu
-        # needs fixing. Only pin the fibre axis when an orientation exists.
+        # Isotropic distributed compartments have no orientation parameter: only pin the fibre axis when one exists.
         if getattr(self, 'mu_param', None) is not None:
             kwargs.update({self.mu_param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class SD2BinghamDistributed(DistributedModel,
@@ -1077,11 +1275,18 @@ class SD3SphericalHarmonicsDistributed(DistributedModel,
 class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelProperties):
     """What the diameter-distributed models share: their rotational harmonics, with the fibre axis pinned to z."""
 
+    models: list[Any]          # set by the concrete model
+    target_parameter: str
+
     def rotational_harmonics_representation(
             self, acquisition_scheme, **kwargs):
         r""" The rotational harmonics of the model, such that Y_lm = Yl0.
         Axis aligned with z-axis to be used as kernel for spherical
         convolution. Returns an array with rotational harmonics for each shell.
+
+        The harmonics are linear in the signal, so they are the diameter-weighted integral (the trapezoid rule of
+        :meth:`integrated_model`) of each model's own harmonics at each diameter: a model with a closed form
+        (the Gaussian-phase cylinder) keeps it, and one without is sampled at its own angles as before.
 
         Parameters
         ----------
@@ -1095,26 +1300,50 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
-        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
+        kwargs = dict(kwargs)
+        sh_order = kwargs.pop('sh_order', None)           # the highest order asked for: handed on to every inner model
+        asked = {} if sh_order is None else {'sh_order': sh_order}
+        if not all(isinstance(model, AnisotropicSignalModelProperties) for model in self.models):
+            # an isotropic model has no harmonics beyond the zeroth: sampled as before
+            return self._sampled_rotational_harmonics(acquisition_scheme, **kwargs, **asked)
+        kwargs = self.add_linked_parameters_to_parameters(kwargs)
+        distribution_parameters = {
+            parameter: kwargs.get(self._inverted_parameter_map[(self.distribution, parameter)])
+            for parameter in self.distribution.parameter_ranges}
+        radii, P_radii = self.distribution(**distribution_parameters)
+        partial_volumes = [kwargs[p] for p in self.partial_volume_names] if len(self.models) > 1 else []
+        remaining_volume_fraction = 1.
+        total = 0.
+        for model, partial_volume in zip(self.models, chain(partial_volumes, [None])):
+            parameters = {parameter: kwargs.get(self._inverted_parameter_map[(model, parameter)])
+                          for parameter in model.parameter_ranges}
+            weighted: list[Any] = []
+            for radius, probability in zip(radii, P_radii):
+                parameters[self.target_parameter] = radius * 2
+                weighted.append(probability * model.rotational_harmonics_representation(
+                    acquisition_scheme, **{**parameters, **self._pinned_axis(model), **asked}))
+            rh = np.trapezoid(np.array(weighted), x=radii, axis=0)
+            if partial_volume is not None:
+                volume_fraction = remaining_volume_fraction * partial_volume
+                remaining_volume_fraction = remaining_volume_fraction - volume_fraction
+            else:
+                volume_fraction = remaining_volume_fraction
+            total = total + volume_fraction * rh
+        return total
+
+    @staticmethod
+    def _pinned_axis(model):
+        """The fibre axis along z for a model that has one (its orientation parameter)."""
+        return {name: [0., 0.] for name, kind in model.parameter_types.items() if kind == 'orientation'}
+
+    def _sampled_rotational_harmonics(self, acquisition_scheme, **kwargs):
         # Isotropic distributed compartments (e.g. a Gamma-distributed sphere)
         # have no orientation parameter, so mu_param is never set. Their signal
         # is orientation-independent -> the RH kernel is the l=0 term and no mu
         # needs fixing. Only pin the fibre axis when an orientation exists.
         if getattr(self, 'mu_param', None) is not None:
             kwargs.update({self.mu_param: [0., 0.]})
-        E_kernel_sf = self(rh_scheme, **kwargs)
-        E_reshaped = E_kernel_sf.reshape([-1, rh_scheme.Nsamples])
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
-        rh_array = np.zeros((len(E_reshaped), max_sh_order // 2 + 1))
-
-        for i, (shell_index, sh_order) in enumerate(
-                rh_scheme.shell_sh_orders.items()):
-            rh_array[i, :sh_order // 2 + 1] = (
-                np.dot(
-                    rh_scheme.inverse_rh_matrix[sh_order],
-                    E_reshaped[i])
-            )
-        return rh_array
+        return self._quadrature_rotational_harmonics(acquisition_scheme, kwargs)
 
 
 class DD1GammaDistributed(_GammaOrPoissonDistributed):

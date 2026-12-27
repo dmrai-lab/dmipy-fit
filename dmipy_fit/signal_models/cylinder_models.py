@@ -147,6 +147,8 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
         # the b-tensor form is exact for a pulsed gradient (rank-1 B = b n n^T) and for tensor-valued encodings
         return gaussian.stick_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par_)
 
+    _axial_factor_in_lambda_par = True      # E = exp(-b lambda_par u^2)
+
     def rotational_harmonics_representation(self, acquisition_scheme, **kwargs):
         r"""Analytical RH coefficients for the Stick kernel.
 
@@ -158,7 +160,8 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
 
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
         # rh_scheme.bvalues repeats each shell's b-value Nsamples times.
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
         n_shells = len(list(rh_scheme.shell_sh_orders))
         rh_array = np.zeros((n_shells, max_sh_order // 2 + 1))
 
@@ -166,6 +169,7 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
                 rh_scheme.shell_sh_orders.items()):
             b = float(rh_scheme.bvalues[i * rh_scheme.Nsamples])
             rh = gaussian_kernel_rh(b, lambda_par, 0.0, sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
             rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
         return rh_array
 
@@ -279,6 +283,8 @@ class C2CylinderStejskalTannerApproximation(
         self.mu = mu
         self.lambda_par = lambda_par
         self.diameter = diameter
+
+    _axial_factor_in_lambda_par = True      # E = exp(-b lambda_par u^2) E_perp, E_perp the restricted radial attenuation (modulus <= 1)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         r'''
@@ -411,6 +417,8 @@ class C3CylinderCallaghanApproximation(
         self.diameter = diameter
         self.number_of_roots = number_of_roots
         self.number_of_functions = number_of_functions
+
+    _axial_factor_in_lambda_par = True      # E = exp(-b lambda_par u^2) E_perp, E_perp the Callaghan radial attenuation (modulus <= 1)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         r'''
@@ -668,6 +676,51 @@ class C4CylinderGaussianPhaseApproximation(
             E = np.where(on_waveform, E_waveform, E)
         return np.where(zero_b, 1.0, E)
 
+    def _pgse_exponent_across(self, g, delta, Delta, diameter):
+        """``beta`` of the pulsed-gradient signal across the cylinder, ``E_perp = exp(-beta (g_perp / g)^2)`` for the
+        gradient ``g`` (T/m) of pulses ``delta``, ``Delta`` (s): the Van Gelderen exponent, which goes with the
+        square of the gradient across. Read from the closed form at a lower amplitude only when it would underflow
+        (the exponent scales exactly as ``G^2``)."""
+        g, delta, Delta = np.broadcast_arrays(*(np.asarray(x, dtype=float) for x in (g, delta, Delta)))
+        scale = np.ones_like(g)
+        while True:
+            signal = cylinder.gaussian_phase(
+                g * scale, delta, Delta, diameter, self.diffusion_perpendicular, gamma=self.gyromagnetic_ratio)
+            small = signal < np.finfo(float).tiny
+            if not small.any():
+                return -np.log(signal) / scale ** 2
+            scale[small] *= 0.5
+
+    def rotational_harmonics_representation(self, acquisition_scheme, **kwargs):
+        r"""The closed-form harmonics of the kernel along the gradient direction.
+
+        With the axis at angle ``theta`` to the gradient the signal is ``exp(-b lambda_par cos^2 theta) exp(-beta
+        sin^2 theta)``: the attenuation across goes with the square of the gradient's part across, ``beta`` being
+        its value at the full gradient (:meth:`_pgse_exponent_across`). That is ``exp(-beta) exp(-(b lambda_par -
+        beta) cos^2 theta)``, the kernel of a zeppelin with ``b lambda_perp`` replaced by ``beta``, whose harmonics
+        are ``utils.sh_analytical.gaussian_kernel_rh``: exact at every order, for ``beta`` below or above ``b
+        lambda_par``, at every b.
+        """
+        from ..utils.sh_analytical import gaussian_kernel_rh
+        owner = 'C4CylinderGaussianPhaseApproximation'
+        # a one-element array (what the diameter distributions hand over) is its value
+        diameter = require_set(_scalar(kwargs.get('diameter', self.diameter)), 'diameter', owner)
+        lambda_par = require_set(_scalar(kwargs.get('lambda_par', self.lambda_par)), 'lambda_par', owner)
+        rh_scheme = acquisition_scheme.rotational_harmonics_scheme
+        # rh_scheme repeats each shell's values Nsamples times
+        first = np.arange(len(rh_scheme.shell_sh_orders)) * rh_scheme.Nsamples
+        b = rh_scheme.bvalues[first]
+        beta = self._pgse_exponent_across(
+            rh_scheme.gradient_strengths[first], rh_scheme.delta[first], rh_scheme.Delta[first], diameter)
+        requested_order = kwargs.get('sh_order')
+        max_sh_order = requested_order or max(rh_scheme.shell_sh_orders.values())
+        rh_array = np.zeros((len(first), max_sh_order // 2 + 1))
+        for i, sh_order in enumerate(rh_scheme.shell_sh_orders.values()):
+            rh = gaussian_kernel_rh(b[i], lambda_par, beta[i] / b[i], sh_order=max_sh_order)
+            sh_order = requested_order or sh_order
+            rh_array[i, :sh_order // 2 + 1] = rh[:sh_order // 2 + 1]
+        return rh_array
+
     def _encoding_rows(self, acquisition_scheme, radius):
         """Masks of unweighted rows and rows using the full waveform exponent."""
         bvals = acquisition_scheme.bvalues
@@ -749,18 +802,7 @@ class C4CylinderGaussianPhaseApproximation(
         if pgse.any():
             g = scheme.gradient_strengths[pgse]
             delta, Delta = scheme.delta[pgse], scheme.Delta[pgse]
-            # Read the existing PGSE formula at a lower amplitude only when
-            # necessary to take its log. The exponent scales exactly as G².
-            scale = np.ones_like(g)
-            while True:
-                signal = cylinder.gaussian_phase(
-                    g * scale, delta, Delta, diameter, self.diffusion_perpendicular,
-                    gamma=self.gyromagnetic_ratio)
-                small = signal < np.finfo(float).tiny
-                if not small.any():
-                    break
-                scale[small] *= 0.5
-            across = -np.log(signal) / scale**2
+            across = self._pgse_exponent_across(g, delta, Delta, diameter)
             offset[pgse] = across * direction_norm_sq[pgse]
             matrix[pgse] -= across[:, None, None] * direction_tensor[pgse]
         for m in np.flatnonzero(ogse):
@@ -861,6 +903,13 @@ class C4CylinderGaussianPhaseApproximation(
             M[m] = -(Gam - tr_gam / 3.0 * I3) + lambda_par * (B[m] - trB / 3.0 * I3)
             phi0[m] = (2.0 / 3.0) * tr_gam + lambda_par * trB / 3.0
         return M, phi0
+
+
+def _scalar(value):
+    """``value``, or its only element when it is a one-element array (``None`` stays ``None``)."""
+    if value is None or np.ndim(value) == 0 or np.size(value) != 1:
+        return value
+    return float(np.asarray(value, dtype=float).reshape(-1)[0])
 
 
 def perpendicular_exponent_tensor(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
@@ -1142,6 +1191,8 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
             return {}
         cos_par = self._parallel_projection(acquisition_scheme, fixed["mu"])
         return {"lambda_par": -acquisition_scheme.bvalues * cos_par ** 2}
+
+    _axial_factor_in_lambda_par = True      # E = exp(-b lambda_par u^2) E_perp, E_perp the radial matrix-method attenuation (modulus <= 1)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         """Signal of the exact-matrix cylinder for the acquisition's gradient waveform.

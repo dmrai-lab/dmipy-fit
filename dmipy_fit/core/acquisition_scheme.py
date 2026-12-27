@@ -1152,11 +1152,16 @@ class RotationalHarmonicsAcquisitionScheme:
         Integer representing the number of angular samples per shell.
     """
 
-    def __init__(self, dmipy_acquisition_scheme, N_angular_samples=10):
-        self.Nsamples = N_angular_samples
+    def __init__(self, dmipy_acquisition_scheme, N_angular_samples=10, thetas=None):
         scheme = dmipy_acquisition_scheme
-
-        thetas = np.linspace(0, np.pi / 2, N_angular_samples)
+        if thetas is not None:
+            # the angles are given (the nodes of a quadrature): no sampled-harmonics inversion is built for them
+            thetas = np.asarray(thetas, dtype=float)
+            N_angular_samples = len(thetas)
+        else:
+            thetas = np.linspace(0, np.pi / 2, N_angular_samples)
+        self.Nsamples = N_angular_samples
+        self.thetas = thetas
         r = np.ones(N_angular_samples)
         phis = np.zeros(N_angular_samples)
         angles = np.c_[r, thetas, phis]
@@ -1216,6 +1221,7 @@ class RotationalHarmonicsAcquisitionScheme:
         for shell_index in scheme.unique_dwi_indices:
             self.shell_sh_orders[shell_index] = int(
                 scheme.shell_sh_orders[shell_index])
+        for shell_index in scheme.unique_dwi_indices:
             self.shell_sh_matrices[shell_index] = real_sh_tournier(
                 self.shell_sh_orders[shell_index], angles_cart)
 

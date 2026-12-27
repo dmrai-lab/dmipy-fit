@@ -246,6 +246,73 @@ class TestGaussianKernelRh:
             rh_zep = gaussian_kernel_rh(b, self.LP, 0.0, sh_order=L_MAX)
             np.testing.assert_array_equal(rh_stick, rh_zep)
 
+class TestGaussianKernelRhEveryKappa:
+    """The harmonics of ``exp(-b lambda_perp) exp(kappa t^2)`` for every sign and size of ``kappa`` (a Gaussian-phase
+    cylinder has ``kappa = beta - b lambda_par`` of either sign, through zero), against Gauss-Legendre written here."""
+
+    @staticmethod
+    def _reference(b, lambda_par, lambda_perp, n_levels):
+        from scipy.special import eval_legendre
+        t, w = np.polynomial.legendre.leggauss(1200)
+        kernel = np.exp(-b * lambda_par * t ** 2 - b * lambda_perp * (1.0 - t ** 2))
+        return np.array([2 * np.pi * np.sqrt((4 * m + 1) / (4 * np.pi)) * np.sum(w * eval_legendre(2 * m, t) * kernel)
+                         for m in range(n_levels)])
+
+    @pytest.mark.parametrize('kappa', [-500.0, -100.0, -20.0, -4.5, -3.9, -1.0, -0.01, -1e-4, 0.0, 1e-6, 0.01, 1.0,
+                                       3.9, 20.0, 100.0, 300.0])
+    def test_every_order_to_1e9_of_the_largest(self, kappa):
+        b = 1e11
+        lambda_perp = 0.2e-9
+        lambda_par = lambda_perp - kappa / b
+        rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=14)
+        expected = self._reference(b, lambda_par, lambda_perp, 8)
+        np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+    @pytest.mark.parametrize('kappa', [-700.0, -100.0, -40.0, -29.0, -10.0, -6.0, -4.1, -1.0, 0.5, 10.0, 29.0, 31.0, 300.0])
+    def test_order_40_is_as_accurate_as_order_14(self, kappa):
+        """The recurrence lost 5e-2 at kappa = -6 and 1e-5 at -10 at order 40 (the order of the PGSE ceiling); quadrature
+        below |kappa| = 30 holds every order to 1e-9 of the largest."""
+        b, lambda_perp = 1e11, 0.2e-9
+        lambda_par = lambda_perp - kappa / b
+        rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=40)
+        expected = self._reference(b, lambda_par, lambda_perp, 21)
+        np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+    @pytest.mark.parametrize('kappa', [-60.0, -20.0, -5.0, 5.0, 10.0, 60.0, 600.0])
+    @pytest.mark.parametrize('order', [16, 24, 30, 40])
+    def test_high_orders_against_scipy_quad(self, order, kappa):
+        """Orders 16 to 40, kappa -60 to 600, against ``scipy.integrate.quad`` (adaptive, with break points): not the
+        Gauss-Legendre of the implementation."""
+        from scipy.integrate import quad
+        from scipy.special import eval_legendre
+        b, lambda_perp = 1e11, 0.2e-9
+        lambda_par = lambda_perp - kappa / b
+        rh = gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=40)[order // 2]
+        along, across = b * lambda_par, b * lambda_perp
+
+        def integrand(t):
+            return eval_legendre(order, t) * np.exp(-along * t ** 2 - across * (1.0 - t ** 2))
+        edges = np.unique(np.r_[0.0, 1.0 / np.sqrt(abs(kappa)) * np.arange(1, 6), 1.0]).clip(0.0, 1.0)
+        value = 2.0 * sum(quad(integrand, lo, hi, epsabs=1e-15, epsrel=1e-12, limit=400)[0]
+                          for lo, hi in zip(edges[:-1], edges[1:]) if hi > lo)
+        expected = 2.0 * np.pi * np.sqrt((2 * order + 1) / (4.0 * np.pi)) * value
+        scale = abs(gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=0)[0])
+        assert rh == pytest.approx(expected, abs=1e-9 * scale)
+
+    def test_kappa_beyond_the_overflow_of_exp_is_finite(self):
+        """exp(kappa) overflows at 709; the kernel itself is below 1."""
+        b = 1e12
+        rh = gaussian_kernel_rh(b, 0.0, 1e-9, sh_order=14)       # kappa = +1000, kernel exp(-1000 (1 - t^2))
+        assert np.all(np.isfinite(rh))
+        np.testing.assert_allclose(rh, self._reference(b, 0.0, 1e-9, 8), rtol=1e-6, atol=1e-12)
+
+    def test_J_l_near_zero_is_not_amplified(self):
+        """The recurrence returned 1e+30 at kappa = 1e-6; J_0 = 2, J_l = O(kappa^(l/2))."""
+        J = gaussian_J_l(1e-6, l_max=14)
+        assert abs(J[0] - 2.0) < 1e-5
+        assert np.abs(J[1:]).max() < 1e-6
+
+
 # ── Bingham ODF analytical SH ────────────────────────────────────────────────
 
 class TestBinghamCanonicalSh:

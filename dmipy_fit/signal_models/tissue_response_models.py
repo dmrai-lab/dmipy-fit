@@ -407,7 +407,10 @@ class TR2AnisotropicTissueResponseModel(
             Rotational harmonics coefficients for each shell.
         """
         rh_scheme = acquisition_scheme.rotational_harmonics_scheme
-        max_sh_order = max(rh_scheme.shell_sh_orders.values())
+        # the order asked for (a dispersion's truncation bound needs more than the shell's own) as far as the stored
+        # response's harmonics go; fewer columns than asked is what the dispersion's bound is then checked against
+        requested = kwargs.get('sh_order') or max(rh_scheme.shell_sh_orders.values())
+        max_sh_order = min(int(requested), 2 * (np.asarray(self._rotational_harmonics).shape[1] - 1))
         rh_array = np.zeros((rh_scheme.N_dwi_shells, max_sh_order // 2 + 1))
         stored_fps = self.acquisition_scheme.shell_fingerprints
         stored_dwi_fps = [stored_fps[idx]

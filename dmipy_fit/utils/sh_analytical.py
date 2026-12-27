@@ -29,10 +29,13 @@ Kaden E, Knosche TR, Anwander A (2007). Parametric spherical deconvolution.
 NeuroImage 37(2):474-488.
 """
 
+import collections
+import functools
 import math
+import threading
 
 import numpy as np
-from scipy.special import erfi, erf
+from scipy.special import erfi, erf, ive
 from dmipy_analytic.harmonics import wigner_blocks
 
 __all__ = [
@@ -45,6 +48,10 @@ __all__ = [
     'watson_zonal_ratios_stable',
     'watson_sh_stable',
     'watson_truncation_bound',
+    'bingham_canonical_sh_stable',
+    'bingham_sh_stable',
+    'bingham_energy_per_order',
+    'DENSITY_TOP_ORDER',
 ]
 
 
@@ -281,6 +288,12 @@ def gaussian_J_l(kappa, l_max=8):
     if n_levels == 1:
         return J
 
+    if abs(kappa) < _recurrence_kappa_min(l_max, kappa > 0):
+        # the upward recurrence divides by kappa at every step and loses every digit as kappa -> 0 (it returns
+        # numbers of order 1e+30 at kappa = 1e-6) and as the order grows (see _recurrence_kappa_min); there the
+        # integrand is smooth and Gauss-Legendre nodes, more with the order and the width, are exact
+        return _legendre_moments(kappa, 0.0, n_levels, max(32, int(l_max) // 2 + 16) + int(math.ceil(8.0 * math.sqrt(abs(kappa)))))
+
     exp_k = np.exp(kappa)    # < 1 for kappa < 0, no overflow
     K_curr = exp_k / kappa - J0 / (2.0 * kappa)   # K_1
 
@@ -289,6 +302,50 @@ def gaussian_J_l(kappa, l_max=8):
         K_curr = K_curr - (4 * m + 5) * J[m + 1] / (2.0 * kappa)
 
     return J
+
+
+# below this |kappa| the recurrence of gaussian_J_l is replaced by quadrature: its error grows as kappa^-n_levels towards
+# 0 (5e-10 at |kappa| = 1 for order 14) and as the order grows (at order 40: 5e-2 at 6, 1e-5 at 10, 4e-12 at 30)
+_RECURRENCE_KAPPA_MIN = 30.0
+_KAPPA_OVERFLOW = 600.0   # exp(kappa) is finite to 709
+
+
+def _recurrence_kappa_min(l_max, positive):
+    """The ``|kappa|`` below which :func:`gaussian_J_l` integrates instead of recursing. The recurrence's error grows
+    with the order (at order 64 it is 2e-6 of J_0 at kappa = -31 and 2e-4 at +31, at 96 it is 1e-3 at -60; held to
+    1e-9 once ``|kappa|`` exceeds ``l_max^2 / 16``); quadrature takes over below it, up to the overflow of ``exp``
+    for ``kappa > 0``."""
+    bound = max(_RECURRENCE_KAPPA_MIN, int(l_max) ** 2 / 16.0)
+    return min(bound, _KAPPA_OVERFLOW) if positive else bound
+
+
+@functools.lru_cache(maxsize=None)
+def gauss_legendre(n_nodes):
+    """The ``n_nodes`` Gauss-Legendre nodes and weights on [-1, 1] (read-only; the eigenproblem is solved once)."""
+    t, w = np.polynomial.legendre.leggauss(int(n_nodes))
+    t.flags.writeable = False
+    w.flags.writeable = False
+    return t, w
+
+
+@functools.lru_cache(maxsize=64)
+def legendre_table(n_nodes, degrees):
+    """``P_l(t)`` at the Gauss-Legendre nodes, shape ``(len(degrees), n_nodes)`` for a tuple of degrees (read-only)."""
+    from scipy.special import eval_legendre
+    t, _ = gauss_legendre(n_nodes)
+    table = np.stack([eval_legendre(l, t) for l in degrees])
+    table.flags.writeable = False
+    return table
+
+
+def _legendre_moments(along, across, n_levels, n_nodes):
+    r"""``\int P_l(t) exp(along t^2 + across (1 - t^2)) dt`` for ``l = 0, 2, ..., 2 (n_levels - 1)``, by Gauss-Legendre
+    on ``t``. With both exponents ``<= 0`` nothing overflows; the integrand is entire, so the error falls
+    geometrically once the nodes outnumber about ``8 sqrt(|along - across|)`` (relative error below 1e-9 for
+    ``n_nodes >= 32 + 8 sqrt(|along - across|)``, up to 700)."""
+    t, w = gauss_legendre(n_nodes)
+    weights = w * np.exp(along * t ** 2 + across * (1.0 - t ** 2))
+    return legendre_table(n_nodes, tuple(2 * m for m in range(n_levels))) @ weights
 
 
 def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
@@ -323,11 +380,15 @@ def gaussian_kernel_rh(b, lambda_par, lambda_perp, sh_order=8):
     lambda_par = float(np.asarray(lambda_par).flat[0])
     lambda_perp = float(np.asarray(lambda_perp).flat[0])
     kappa = -b * (lambda_par - lambda_perp)
-    J = gaussian_J_l(kappa, l_max=sh_order)
-
     n_levels = sh_order // 2 + 1
-    rh = np.empty(n_levels)
     exp_factor = float(np.exp(-b * lambda_perp))
+    if kappa > _KAPPA_OVERFLOW:
+        # exp(kappa) overflows (the attenuation across is stronger than along, by e^-600 or more): the whole
+        # kernel exp(-b lambda_perp) exp(kappa t^2) is formed in one exponent, which stays below 1
+        J = _legendre_moments(-b * lambda_par, -b * lambda_perp, n_levels, 32 + int(math.ceil(8.0 * math.sqrt(kappa))))
+        exp_factor = 1.0
+    else:
+        J = gaussian_J_l(kappa, l_max=sh_order)
     l_vals = np.arange(0, 2 * n_levels, 2, dtype=float)     # 0, 2, 4, ...
     rh = (2.0 * np.pi * np.sqrt((2 * l_vals + 1) / (4.0 * np.pi))
           * exp_factor * J)
@@ -356,13 +417,13 @@ def _watson_zonal_integrals(kappa, orders):
     coefficients are ``Y_lm(mu) r_l``. Quadrature has no recurrence to amplify rounding, unlike the upward
     recurrence in ``J_l(kappa) / J_0(kappa)``, which loses every digit above order ~24 at ``kappa`` ~ 1.
     """
-    from scipy.special import eval_legendre
     kappa = float(kappa)
-    orders = np.asarray(orders, dtype=int)
-    t, wt = np.polynomial.legendre.leggauss(400 + 4 * math.ceil(kappa))
+    orders = tuple(int(l) for l in np.asarray(orders, dtype=int))
+    n_nodes = 64 * math.ceil((400 + 4 * kappa) / 64.0)    # whole multiples of 64: few distinct, cached rules
+    t, wt = gauss_legendre(n_nodes)
     e = np.exp(kappa * (t ** 2 - 1.0))               # no overflow at large kappa; the factor cancels in the ratio
     norm = float(np.sum(wt * e))
-    return np.array([np.sum(wt * eval_legendre(int(l), t) * e) for l in orders]) / norm
+    return (legendre_table(n_nodes, orders) @ (wt * e)) / norm
 
 
 def watson_zonal_ratios_stable(kappa, l_max):
@@ -380,6 +441,136 @@ def watson_sh_stable(mu_cart, kappa, l_max=8):
     Y_mu = real_sh(int(l_max), (mu_cart / np.linalg.norm(mu_cart))[None, :])[0]
     r = watson_zonal_ratios_stable(kappa, l_max)
     return Y_mu * np.repeat(r, [2 * l + 1 for l in range(0, int(l_max) + 1, 2)])
+
+
+# The orders up to which a Watson or Bingham density's energy is known (by quadrature); beyond it the density's tail is
+# below any tolerance the truncation bound admits for the concentrations of the declared range (odi 0.02 and up).
+DENSITY_TOP_ORDER = 160
+
+
+_BINGHAM_CACHE: collections.OrderedDict[tuple[float, float], np.ndarray] = collections.OrderedDict()     # (k1, k2) -> the coefficients to the highest order asked so far
+_BINGHAM_CACHE_SIZE = 32
+_BINGHAM_LOCK = threading.Lock()
+
+
+def _bingham_canonical_sh_compute(k1, k2, l_max):
+    # the integrand is a polynomial of degree l_max times an entire function of width ~ 1 / sqrt(k1 + k2) in t, even in t:
+    # Gauss-Legendre on t > 0 (whole multiples of 32 nodes of the full rule: few distinct, cached rules)
+    n_nodes = 32 * int(math.ceil((l_max + 9.0 * math.sqrt(k1 + k2 + 1.0) + 48.0) / 64.0)) * 2
+    t, w = gauss_legendre(n_nodes)
+    t, w = t[n_nodes // 2:], 2.0 * w[n_nodes // 2:]
+    n_nodes = len(t)
+    s2 = 1.0 - t ** 2
+    a = -0.5 * (k1 + k2) * s2
+    b = 0.5 * (k2 - k1) * s2
+    absb = np.abs(b)
+    ms = np.arange(0, l_max + 1, 2)
+    # exp(A) I_q(B) = exp(A + |B|) ive(q, B): A + |B| <= 0, so nothing overflows
+    weight = w * np.exp(a + absb)
+    bessel = np.stack([ive(int(m) // 2, b) for m in ms])             # (n_m, n_nodes)
+    partition = 2.0 * np.pi * float(np.dot(weight, bessel[0]))
+    F = bessel * weight * (2.0 * np.pi / partition)
+    F[1:] *= math.sqrt(2.0)                                            # the real basis: sqrt(2) cos(m phi) for m > 0
+    # normalised associated Legendre lambda_l^m(t) = sqrt((2l+1)/(4 pi) (l-m)!/(l+m)!) P_l^m(t) for every even m at once
+    sin_theta = np.sqrt(np.maximum(s2, 0.0))
+    diagonal = np.empty((len(ms), n_nodes))
+    value = np.full(n_nodes, 1.0 / math.sqrt(4.0 * math.pi))
+    cursor = 0
+    for m in range(0, l_max + 1):
+        if m > 0:
+            value = value * math.sqrt((2.0 * m + 1.0) / (2.0 * m)) * sin_theta
+        if m % 2 == 0:
+            diagonal[cursor] = value
+            cursor += 1
+    n_coef = (l_max + 1) * (l_max + 2) // 2
+    sh = np.zeros(n_coef)
+    previous = np.zeros((len(ms), n_nodes))          # lambda_{l-1}^m
+    before = np.zeros((len(ms), n_nodes))            # lambda_{l-2}^m
+    start = 0
+    for l in range(0, l_max + 1):
+        current = np.zeros_like(previous)
+        k = (l + 1) // 2                              # the even m < l: a prefix of ms, by the recurrence
+        if k:
+            m = ms[:k].astype(float)
+            a_lm = np.sqrt((4.0 * l * l - 1.0) / (l * l - m * m))
+            b_lm = np.sqrt(np.maximum((l - 1.0) ** 2 - m * m, 0.0) / (4.0 * (l - 1.0) ** 2 - 1.0)) if l > 1 else 0.0 * m
+            current[:k] = a_lm[:, None] * (t * previous[:k] - b_lm[:, None] * before[:k])
+        if l % 2 == 0:
+            current[l // 2] = diagonal[l // 2]        # m = l
+            # the coefficient of (l, m) sits at start + l + m in the Tournier layout of order l
+            row = np.sum(F[: l // 2 + 1] * current[: l // 2 + 1], axis=1)
+            sh[start + l + ms[: l // 2 + 1]] = row
+            start += 2 * l + 1
+        before, previous = previous, current
+    sh.flags.writeable = False
+    return sh
+
+
+def _natural_top(k1, k2):
+    """The even order above which a Bingham density's energy is below 1e-30 (it falls as ``exp(-l^2 / 2 kappa)``, with
+    ``kappa`` the larger concentration), at most :data:`DENSITY_TOP_ORDER`."""
+    return min(DENSITY_TOP_ORDER, 2 * int(math.ceil((8.0 + 12.0 * math.sqrt(max(float(k1), float(k2), 0.0))) / 2.0)))
+
+
+def _order_of(n_coef):
+    """The ``l_max`` of a coefficient vector of length ``(l_max + 1)(l_max + 2) / 2``."""
+    return int(round((math.sqrt(8.0 * n_coef + 1.0) - 3.0) / 2.0))
+
+
+def bingham_canonical_sh_stable(k1, k2, l_max=8):
+    r"""The Tournier real coefficients of the Bingham density ``exp(-k1 x^2 - k2 y^2) / Z`` (pose axis ``z``), as
+    ``dmipy_analytic.orientation.bingham_canonical_sh``, accurate at every order.
+
+    The analytic one integrates on 32 Gauss-Legendre nodes: above order ~30 its coefficients are aliased, a tail of
+    ``3e-4`` of energy at order 40 where the density has ``3e-10`` (concentration 32). Here the nodes grow with the
+    order and the concentration (``2 l_max + 96 + 8 sqrt(k1 + k2 + 1)``, entire integrand), and the normalised
+    associated Legendre functions are formed by their recurrence, which neither overflows nor loses digits.
+    """
+    k1, k2, l_max = float(k1), float(k2), int(l_max)
+    n_coef = (l_max + 1) * (l_max + 2) // 2
+    key = (k1, k2)
+    with _BINGHAM_LOCK:
+        held = _BINGHAM_CACHE.get(key)
+        if held is not None and len(held) >= n_coef:          # the layout is by increasing order: a prefix is the lower order
+            _BINGHAM_CACHE.move_to_end(key)
+            return held[:n_coef]
+    sh = _bingham_canonical_sh_compute(k1, k2, l_max)
+    with _BINGHAM_LOCK:
+        _BINGHAM_CACHE[key] = sh
+        _BINGHAM_CACHE.move_to_end(key)
+        while len(_BINGHAM_CACHE) > _BINGHAM_CACHE_SIZE:
+            _BINGHAM_CACHE.popitem(last=False)
+    return sh
+
+
+def bingham_sh_stable(frame, kappa, l_max=8):
+    r"""``dmipy_analytic.orientation.bingham_sh`` with :func:`bingham_canonical_sh_stable` (the frame's third column is
+    the pose axis; ``kappa = (k1, k2)`` the concentrations about its first two columns)."""
+    from dmipy_analytic.harmonics import wigner_blocks
+    R = np.asarray(frame, np.float64).reshape(3, 3)
+    c = bingham_canonical_sh_stable(float(kappa[0]), float(kappa[1]), l_max)
+    blocks = wigner_blocks(int(l_max), R[None])
+    out, counter = np.zeros_like(c), 0
+    for l in range(0, int(l_max) + 1, 2):
+        n_in_order = 2 * l + 1
+        out[counter:counter + n_in_order] = blocks[l][0] @ c[counter:counter + n_in_order]
+        counter += n_in_order
+    return out
+
+
+def bingham_energy_per_order(k1, k2, l_max=DENSITY_TOP_ORDER):
+    r"""The squared norm of each even order ``0, 2, ..., l_max`` of the Bingham density ``exp(-k1 x^2 - k2 y^2) / Z``
+    (a rotation leaves it unchanged): the Bingham counterpart of the Watson ``(2l+1) r_l^2 / 4 pi``. Orders above the
+    one where the energy is below 1e-30 (:func:`_natural_top`) are exactly 0 here."""
+    l_max = int(l_max)
+    c = bingham_canonical_sh_stable(k1, k2, min(l_max, _natural_top(k1, k2)))
+    energy = np.zeros(l_max // 2 + 1)
+    start = 0
+    for index, order in enumerate(range(0, _order_of(len(c)) + 1, 2)):
+        n = 2 * order + 1
+        energy[index] = float(np.sum(c[start:start + n] ** 2))
+        start += n
+    return energy
 
 
 def watson_tail_energy(kappa, l_max, l_top=160):

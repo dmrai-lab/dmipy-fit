@@ -25,7 +25,7 @@
  "sections": {
   "numpy": {
    "numpy/C1Stick.rotational_harmonics_representation/legacy/A": {
-    "sha256": "345e171bec6dc95da85520a32051e36783240a1c074566ce663eb45bb89395c7",
+    "sha256": "556b38cf95cc6e0a216729e53a9277e4308e507ab704b9102c7542a947a2c6e4",
     "shape": [
      5,
      7
@@ -34,7 +34,7 @@
     "bitwise": true
    },
    "numpy/C1Stick.rotational_harmonics_representation/legacy/B": {
-    "sha256": "9a764aa73f3fe61fb785eed45dcd47ccc57ebec2fe1bdcba207a32f6d5e62953",
+    "sha256": "ecc2cc989a45bfb627a50a1cbc44f5a43a93612b6fcc2a78676f2b3d3ba4f8fa",
     "shape": [
      5,
      7
@@ -43,7 +43,7 @@
     "bitwise": true
    },
    "numpy/C1Stick.rotational_harmonics_representation/pgse/A": {
-    "sha256": "345e171bec6dc95da85520a32051e36783240a1c074566ce663eb45bb89395c7",
+    "sha256": "556b38cf95cc6e0a216729e53a9277e4308e507ab704b9102c7542a947a2c6e4",
     "shape": [
      5,
      7
@@ -52,7 +52,7 @@
     "bitwise": true
    },
    "numpy/C1Stick.rotational_harmonics_representation/pgse/B": {
-    "sha256": "9a764aa73f3fe61fb785eed45dcd47ccc57ebec2fe1bdcba207a32f6d5e62953",
+    "sha256": "ecc2cc989a45bfb627a50a1cbc44f5a43a93612b6fcc2a78676f2b3d3ba4f8fa",
     "shape": [
      5,
      7
@@ -857,7 +857,7 @@
     "bitwise": true
    },
    "numpy/G2Zeppelin.rotational_harmonics_representation/legacy/A": {
-    "sha256": "7f3114b992b13d9c97f9f01a98b0cf795f0b67a7292f90b085a98d7af9d65147",
+    "sha256": "ec8a434c17fd2792197e00a75f4244d430f36a72f12c293e5989e3ccf9377ba4",
     "shape": [
      5,
      7
@@ -866,7 +866,7 @@
     "bitwise": true
    },
    "numpy/G2Zeppelin.rotational_harmonics_representation/legacy/B": {
-    "sha256": "6cc4970ca9e4d5509a81c5821fb9fca5c0894d6d6b2a3c64baced943f8e0a143",
+    "sha256": "2ad0b61f6ecf425c2b2775fd4dde8a2da9480676f10c45b7aecc5a7b41435da0",
     "shape": [
      5,
      7
@@ -875,7 +875,7 @@
     "bitwise": true
    },
    "numpy/G2Zeppelin.rotational_harmonics_representation/pgse/A": {
-    "sha256": "7f3114b992b13d9c97f9f01a98b0cf795f0b67a7292f90b085a98d7af9d65147",
+    "sha256": "ec8a434c17fd2792197e00a75f4244d430f36a72f12c293e5989e3ccf9377ba4",
     "shape": [
      5,
      7
@@ -884,7 +884,7 @@
     "bitwise": true
    },
    "numpy/G2Zeppelin.rotational_harmonics_representation/pgse/B": {
-    "sha256": "6cc4970ca9e4d5509a81c5821fb9fca5c0894d6d6b2a3c64baced943f8e0a143",
+    "sha256": "2ad0b61f6ecf425c2b2775fd4dde8a2da9480676f10c45b7aecc5a7b41435da0",
     "shape": [
      5,
      7
@@ -1099,7 +1099,7 @@
     "bitwise": true
    },
    "numpy/G3TemporalZeppelin.rotational_harmonics_representation/legacy2/A": {
-    "sha256": "2baecc22b2f872859aa046dfb344b9452ded47eac930c73ef0b7e9a5e159ed74",
+    "sha256": "b068be57d6820166b66c2f9cd646a7c1efe744a3bece8f002b824da5e93666dd",
     "shape": [
      10,
      7
@@ -1108,7 +1108,7 @@
     "bitwise": true
    },
    "numpy/G3TemporalZeppelin.rotational_harmonics_representation/legacy2/B": {
-    "sha256": "1b90ab0f5d45737b996da9f926ee9c794669afe1507ca7e86e8dfa2a2b94da17",
+    "sha256": "592b67703ccf843dd52aecc237aff53fc1e66033bcddccedf92b1d81f3106cdb",
     "shape": [
      10,
      7
@@ -1117,7 +1117,7 @@
     "bitwise": true
    },
    "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/A": {
-    "sha256": "277bcdc0a915e107ac54336a89726c13e1b238db3260e22f07a99c41a0fca037",
+    "sha256": "05c57f5f1c637c76b1e6678a3bcd02638cedd57247a91f6294fb9295731731a0",
     "shape": [
      10,
      7
@@ -1126,7 +1126,7 @@
     "bitwise": true
    },
    "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/B": {
-    "sha256": "4b7adfb76f570c8f3929be80d583a88bfc8924ace338de3b521cfb123debd9b0",
+    "sha256": "f2f19c6dfba270430dd2901ba0eaa60a94c1f8fbe2ba5ff39588dc2ced3feaed",
     "shape": [
      10,
      7
@@ -1929,7 +1929,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.bingham_stick_zeppelin/pgse": {
-    "sha256": "23307ecfbc43b27a04cbb041fc5195502ff4987c28685498a4e184ebe0550df1",
+    "sha256": "eeb71382d7c0979768efb807a19f8ea0d395f97bb2d2c3fef7d1d3e44ca29f8a",
     "shape": [
      32
     ],
@@ -1937,7 +1937,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.bingham_stick_zeppelin/ste": {
-    "sha256": "50c151da97042278bbddd81a53c177ee383000c4ded7cf462650f666089c646c",
+    "sha256": "62117c256581bba417d4c0be346ce6b16fb15cc76e6a8fd72e9404924ea9eba8",
     "shape": [
      4
     ],
@@ -2033,7 +2033,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_c2/legacy": {
-    "sha256": "6cc72609625a0080c64ee9e39784a6a1eff8cb76ed586c14d8ebd497cd4e0493",
+    "sha256": "85a6de791d2acf643747be823f4121c8c819842e91b031126849e11106df0b90",
     "shape": [
      32
     ],
@@ -2041,7 +2041,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_cylinder_zeppelin/legacy": {
-    "sha256": "b0979c6ddde1355ca44ea2bb50a8c5ed0c00a79ea4cfc833b04b130b76d1c3f4",
+    "sha256": "a142f7e0ad544d5638be25eb5f1b6384c3d91616518b51ed61f5180585877233",
     "shape": [
      32
     ],
@@ -2049,7 +2049,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_cylinder_zeppelin/pgse": {
-    "sha256": "188bf5e924356f272a70ea2a7d76b5cdcec9c7273d0854471de57ee3768174d6",
+    "sha256": "84bfadb980f8382c7cda50507da27e7eca9611cd50c2dc493ba29b6aaf77e747",
     "shape": [
      32
     ],
@@ -2057,7 +2057,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_T2/legacy": {
-    "sha256": "375b5ca3182426c26148e12ddb6874b3b2904064bd8bf9820b7f372e20cd4ecf",
+    "sha256": "1d50570ef3a2d52f920b90f223115c322a79dd97c591764831490d007c9f5900",
     "shape": [
      32
     ],
@@ -2065,7 +2065,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/legacy": {
-    "sha256": "e6b791cd7d50cd61473f0d7d4d4681ed2a571fe1f4ca67c100e952ec79e6b7d1",
+    "sha256": "2a4ad4ce137906ca8039ebac19367b4e74735434874ea485828a7b82b4c77579",
     "shape": [
      32
     ],
@@ -2073,7 +2073,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/pgse": {
-    "sha256": "e428afb78a9389091be1b4b2b675e9c6ea418385f12f586a1efe1f01fd15048f",
+    "sha256": "65c31e3b3aa4a484ffd77d84b8523b894f9d0c28f179025a95054dc43fc254f8",
     "shape": [
      32
     ],
@@ -2081,7 +2081,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/pte": {
-    "sha256": "1e32e1dea7604619511e5e2451199ada6cd7115510486e5ad78920880d0f4266",
+    "sha256": "5b8990c0298d947473dc014add84c80ff3e5cb3eeeac6be18d5a03387a7d1ceb",
     "shape": [
      4
     ],
@@ -2089,7 +2089,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.watson_stick_zeppelin/ste": {
-    "sha256": "d0722295d4fe303f222330f2a45e4af2c20588a7f66f9c4d43c0e55d8ee320d2",
+    "sha256": "6d084aa82c72e8973096112e8c321466d9ed8898f52227c7cc8a9fb942124664",
     "shape": [
      4
     ],
@@ -2297,7 +2297,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.bingham_noddi/legacy": {
-    "sha256": "e92dd04ef433ea82fd90aa2e970ac20c69920b9b53954b26b5e42951a24f948c",
+    "sha256": "78600f1bfb0709b3943c6e9070f18ae22d0a3cad4479470bc5a2fd94af394549",
     "shape": [
      32
     ],
@@ -2305,7 +2305,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.bingham_noddi/pgse": {
-    "sha256": "f76bb20d64f05480d4f06784c9558b746dafb950fab615e88b7cc028fc33d79d",
+    "sha256": "ce5c24f0ebcc2419417ec057f55a396675bac30f0304c6f6c1b634c86c83cfa6",
     "shape": [
      32
     ],
@@ -2385,7 +2385,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddi/legacy": {
-    "sha256": "ba76108b9b27ca6ce3361c8aae29daf801d85bc7e921bd4470e9bad095fa6f4c",
+    "sha256": "7dd8352564636f62d13f147376ff5cfbd221d8a4d77b7e9fdd085a5befd77279",
     "shape": [
      32
     ],
@@ -2393,7 +2393,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddi/pgse": {
-    "sha256": "355a9b895bdf731f38a6744f1acacdfb20e16c08da51ed5d327718689f70592b",
+    "sha256": "37e8b3bf575629a617799bba27a0731b49de6ba64ea464d25aa34ebdd3de3fcb",
     "shape": [
      32
     ],
@@ -2401,7 +2401,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddi/ste": {
-    "sha256": "3a82c428a155074de8752464342bd3b27e2ee4fdb896b6eba9fc581d02f3a65f",
+    "sha256": "3486e8d99b06d74d257b6ef6957b234cdf8582d9d19bbbeb2abea64a31f887e1",
     "shape": [
      4
     ],
@@ -2409,7 +2409,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.noddida/pgse": {
-    "sha256": "c543d70de3aeb049acba0bc480509c388a348700a919da1266abb55c0294232d",
+    "sha256": "016c688f9ead1e254c2f99e323b0527ae732224fdef2a13e3e0530b15c266b4b",
     "shape": [
      32
     ],
@@ -2803,7 +2803,7 @@
     "bitwise": true
    },
    "numpy/distributions.SD2Bingham.sh": {
-    "sha256": "23866db2d4d0d8656acff0f17e47c00b4d604a0dadd27bd447444f6c66188058",
+    "sha256": "875e7953c54147136c99921e4eae2e390fba9193e430389409178890730c2a90",
     "shape": [
      79
     ],
@@ -2827,7 +2827,7 @@
     "bitwise": true
    },
    "numpy/sh_analytical.gaussian_J_l": {
-    "sha256": "bee7a14ad178a5e94984035214bf458bdfc3c37142acd0cf23df2700ccee67f9",
+    "sha256": "a4025127503f6ec544dbea16173890b81f8a2b3dae76a4be01ef74ed3bd756ac",
     "shape": [
      35
     ],
@@ -2835,7 +2835,7 @@
     "bitwise": true
    },
    "numpy/sh_analytical.gaussian_kernel_rh": {
-    "sha256": "5126c5dde8532ecbb4cdc9946faefc786067a110d345b243c95b3bb7a1bc3dc6",
+    "sha256": "1cf8bb195d0ba81ea6501fc56a3107b7dae899192653e360fa992bb72c61f6be",
     "shape": [
      9,
      5
@@ -3082,7 +3082,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.bingham_stick_zeppelin/pgse": {
-    "sha256": "dcefc16a1928d94016d783f9a669a53faffab7550968ad1fc042c657f6cc6952",
+    "sha256": "7405ebb4a27e2f3e6eb506665c7decf9ce5ca3bf9fd4bc9c2cb4151cdd3103f9",
     "shape": [
      32
     ],
@@ -3090,7 +3090,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.bingham_stick_zeppelin/ste": {
-    "sha256": "01292f45019c20b29b5175b3e25d265f46b79d37b41ea4c98b8924e9e944299c",
+    "sha256": "fcc46b4f7138097b06bab51c9a7069b3bf800aeefe00a9b577c63fbe645acbd4",
     "shape": [
      4
     ],
@@ -3106,7 +3106,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.watson_stick_zeppelin/legacy": {
-    "sha256": "7ba5ed246dcd80c3c7802ea827a8b8c8ef8235fac0dc0c183844631e9235cb8f",
+    "sha256": "80ea9511c1fe55a7ae74defccd91a68f29db540b3eedac9693bac3e1db07d408",
     "shape": [
      32
     ],
@@ -3114,7 +3114,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.watson_stick_zeppelin/pgse": {
-    "sha256": "7ba5ed246dcd80c3c7802ea827a8b8c8ef8235fac0dc0c183844631e9235cb8f",
+    "sha256": "80ea9511c1fe55a7ae74defccd91a68f29db540b3eedac9693bac3e1db07d408",
     "shape": [
      32
     ],
@@ -3122,7 +3122,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.watson_stick_zeppelin/pte": {
-    "sha256": "363e31769606062ab4d4bcd2a3dba9a9bdf33667554010234fbae1aedf155647",
+    "sha256": "5fa0bd7cf125033f7cfbee631c0058b5f803a58e6e7f5b33ab8c174924496c6f",
     "shape": [
      4
     ],
@@ -3130,7 +3130,7 @@
     "bitwise": true
    },
    "jax_f32/forward/dist.watson_stick_zeppelin/ste": {
-    "sha256": "f6f275137a218fdd24b6b79b3b9bb8dc0435baf01456f9aad390d1111a34c388",
+    "sha256": "b15bd1d0c4a70b0c0388fb9eb98b302b65302d386ec10c87ec9ba6d89cc71ea5",
     "shape": [
      4
     ],
@@ -3282,7 +3282,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.bingham_noddi/legacy": {
-    "sha256": "0e867b90d9cf3865d05bbcb653ed03f901dc886a7ee43758bb624d9cd783f078",
+    "sha256": "34c5a22f276a9116cf30e0fbf5f2ee9b981757d63f1f0ad96349f96048eb62e0",
     "shape": [
      32
     ],
@@ -3290,7 +3290,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.bingham_noddi/pgse": {
-    "sha256": "0e867b90d9cf3865d05bbcb653ed03f901dc886a7ee43758bb624d9cd783f078",
+    "sha256": "34c5a22f276a9116cf30e0fbf5f2ee9b981757d63f1f0ad96349f96048eb62e0",
     "shape": [
      32
     ],
@@ -3354,7 +3354,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.noddi/legacy": {
-    "sha256": "251202b2511934a947b859d4d3332c92334b98bbbbec4604a7ff9f4b1381f6ee",
+    "sha256": "1af85fb2986ddc2d53872e1659d605abd3df55a0c05138d1bcc30f970feb7458",
     "shape": [
      32
     ],
@@ -3362,7 +3362,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.noddi/pgse": {
-    "sha256": "251202b2511934a947b859d4d3332c92334b98bbbbec4604a7ff9f4b1381f6ee",
+    "sha256": "1af85fb2986ddc2d53872e1659d605abd3df55a0c05138d1bcc30f970feb7458",
     "shape": [
      32
     ],
@@ -3370,7 +3370,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.noddi/ste": {
-    "sha256": "0c1975c49ce069c0958f34a2227ddb4c93edbefe60a899e57d605164ad8e18f3",
+    "sha256": "8932c47a8888b95482d83cb19e7a7ece26e96c2a62e08affb7dfae6ac3d15e59",
     "shape": [
      4
     ],
@@ -3378,7 +3378,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.noddida/pgse": {
-    "sha256": "56e24852877e5fe38999de2717a02e896f8ee021212bb40eff7c686f22935511",
+    "sha256": "baae2d88581f59e65e5b65e42eda2985d406f7cd8efa11430e22d99b9ba4d981",
     "shape": [
      32
     ],
@@ -4226,7 +4226,7 @@
     "ops": 36000
    },
    "jax_f64/forward/dist.bingham_stick_zeppelin/pgse": {
-    "sha256": "bbbd0df7c7dfce0898baf922477ece7c4253a4264f536a51ca3864c3f39daade",
+    "sha256": "ef2274c2f79168ccba7df3c7dbe04116c145bd7f8f08a8a81694d2c6fd28353e",
     "shape": [
      32
     ],
@@ -4234,7 +4234,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.bingham_stick_zeppelin/ste": {
-    "sha256": "df1ec17fb0bbce52740cb8f0f455c207f3de94e1d2aaa4726cf6ed50fd8fdd1a",
+    "sha256": "b76f731f3cc4c961a18ece0f61f82579ab246b43fbfdc84625e5ce3b75b0c0a1",
     "shape": [
      4
     ],
@@ -4290,7 +4290,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_cylinder_zeppelin/legacy": {
-    "sha256": "936a854564e0a3c76fc561b7e7cad8dd01721a9b2b99b9f865e961efc2094c8c",
+    "sha256": "677159e9d20ba0defd68e4a55cf5760da00f5b7b749536ef643b963925816c8c",
     "shape": [
      32
     ],
@@ -4298,7 +4298,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_cylinder_zeppelin/pgse": {
-    "sha256": "c13c810932905e180a0c713e5f4aea5ce8e1fbbcaf06132fdbc067fac31cdec2",
+    "sha256": "2a46d7d86f6dde6183d886e0c9d589412d5b0981ec0ae7da02126b276b9ec388",
     "shape": [
      32
     ],
@@ -4314,7 +4314,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_stick_zeppelin/legacy": {
-    "sha256": "53a8d1603b4393f729b94a6e45534736ce6c3725ff47f87ac8d288b930b8a625",
+    "sha256": "0cad6370297382b95e02ef9201297c478111deafbf040fb87366560febe58dae",
     "shape": [
      32
     ],
@@ -4322,7 +4322,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_stick_zeppelin/pgse": {
-    "sha256": "53a8d1603b4393f729b94a6e45534736ce6c3725ff47f87ac8d288b930b8a625",
+    "sha256": "0cad6370297382b95e02ef9201297c478111deafbf040fb87366560febe58dae",
     "shape": [
      32
     ],
@@ -4330,7 +4330,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_stick_zeppelin/pte": {
-    "sha256": "ce7beccbb2cc0ca7893386f7a93e7bb03b060a3cb83d03ddc5cfd2dd88efb253",
+    "sha256": "7292152f9f5e5ecad89f915e2cfe5971f8275d27d854a847a0a4850d418b722d",
     "shape": [
      4
     ],
@@ -4338,7 +4338,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.watson_stick_zeppelin/ste": {
-    "sha256": "bc4e9ddab69f188d5dd3f686b330465656ada44668aa47c4d460c12cafea4301",
+    "sha256": "264082574c16b34506c1a01f0392909c27f135a4c1bff3dd2fe2416d8b3002c0",
     "shape": [
      4
     ],
@@ -4522,7 +4522,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.bingham_noddi/legacy": {
-    "sha256": "8ff2385a654214b288cac8fff4e57156f2137a0cec9a98f8ba5b987d4449bf39",
+    "sha256": "26d97dab45b420fd2b39ddc30d0f70cb46c0e084124d6c43c797b6b8e1eb1096",
     "shape": [
      32
     ],
@@ -4530,7 +4530,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.bingham_noddi/pgse": {
-    "sha256": "8ff2385a654214b288cac8fff4e57156f2137a0cec9a98f8ba5b987d4449bf39",
+    "sha256": "26d97dab45b420fd2b39ddc30d0f70cb46c0e084124d6c43c797b6b8e1eb1096",
     "shape": [
      32
     ],
@@ -4610,7 +4610,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.noddi/legacy": {
-    "sha256": "2a83a693dc852fccfef84c469be02a0033ed0b96fb63882ca4c0433475d4e198",
+    "sha256": "bf9fcba4e64a7e3f1810668ab9542e17d6dfe252fd377566619ddc163111055e",
     "shape": [
      32
     ],
@@ -4618,7 +4618,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.noddi/pgse": {
-    "sha256": "2a83a693dc852fccfef84c469be02a0033ed0b96fb63882ca4c0433475d4e198",
+    "sha256": "bf9fcba4e64a7e3f1810668ab9542e17d6dfe252fd377566619ddc163111055e",
     "shape": [
      32
     ],
@@ -4626,7 +4626,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.noddi/ste": {
-    "sha256": "2786444616274c5b21d1c07574b933e61b272fb687aeaa5901d9bb5cd2f3491b",
+    "sha256": "5cafe0d78eccb1a3bc999b7c10d199da35145c4664958ad7fc3b4a79dc2cce13",
     "shape": [
      4
     ],
@@ -4634,7 +4634,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.noddida/pgse": {
-    "sha256": "ed885502f751e636fc51479599b65874324f066beec38f900ffba3f8c044b043",
+    "sha256": "d726c71cec6d12f4eb5f9e4065c6e7c343cf0647291fa3002afa64a2501bb57f",
     "shape": [
      32
     ],
@@ -5377,6 +5377,84 @@
      "numpy/composite/ref.noddi/pgse",
      "numpy/composite/ref.noddida/pgse",
      "numpy/composite/single.c4/ogse"
+    ]
+   }
+  },
+  {
+   "environment": {
+    "python": "3.12.16",
+    "machine": "x86_64",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "jax": "0.12.0.1",
+    "jaxlib": "0.12.0.1",
+    "dmipy-sim": "3.0.2@33e6c3020c13d96da91cafa59dfb1f5ebc889f1e",
+    "dmipy-replay": "0.3.5@6fc37e41a06d57d24758605bd526b7f8d53d17ab",
+    "dmipy-analytic": "3.1.0@38120713501708f7f59a26916a2311123d5798b1"
+   },
+   "keys": {
+    "numpy": [
+     "numpy/C1Stick.rotational_harmonics_representation/legacy/A",
+     "numpy/C1Stick.rotational_harmonics_representation/legacy/B",
+     "numpy/C1Stick.rotational_harmonics_representation/pgse/A",
+     "numpy/C1Stick.rotational_harmonics_representation/pgse/B",
+     "numpy/G2Zeppelin.rotational_harmonics_representation/legacy/A",
+     "numpy/G2Zeppelin.rotational_harmonics_representation/legacy/B",
+     "numpy/G2Zeppelin.rotational_harmonics_representation/pgse/A",
+     "numpy/G2Zeppelin.rotational_harmonics_representation/pgse/B",
+     "numpy/G3TemporalZeppelin.rotational_harmonics_representation/legacy2/A",
+     "numpy/G3TemporalZeppelin.rotational_harmonics_representation/legacy2/B",
+     "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/A",
+     "numpy/G3TemporalZeppelin.rotational_harmonics_representation/pgse2/B",
+     "numpy/composite/dist.bingham_stick_zeppelin/pgse",
+     "numpy/composite/dist.bingham_stick_zeppelin/ste",
+     "numpy/composite/dist.watson_c2/legacy",
+     "numpy/composite/dist.watson_cylinder_zeppelin/legacy",
+     "numpy/composite/dist.watson_cylinder_zeppelin/pgse",
+     "numpy/composite/dist.watson_stick_T2/legacy",
+     "numpy/composite/dist.watson_stick_zeppelin/legacy",
+     "numpy/composite/dist.watson_stick_zeppelin/pgse",
+     "numpy/composite/dist.watson_stick_zeppelin/pte",
+     "numpy/composite/dist.watson_stick_zeppelin/ste",
+     "numpy/composite/ref.bingham_noddi/legacy",
+     "numpy/composite/ref.bingham_noddi/pgse",
+     "numpy/composite/ref.noddi/legacy",
+     "numpy/composite/ref.noddi/pgse",
+     "numpy/composite/ref.noddi/ste",
+     "numpy/composite/ref.noddida/pgse",
+     "numpy/distributions.SD2Bingham.sh",
+     "numpy/sh_analytical.gaussian_J_l",
+     "numpy/sh_analytical.gaussian_kernel_rh"
+    ],
+    "jax_f32": [
+     "jax_f32/forward/dist.bingham_stick_zeppelin/pgse",
+     "jax_f32/forward/dist.bingham_stick_zeppelin/ste",
+     "jax_f32/forward/dist.watson_stick_zeppelin/legacy",
+     "jax_f32/forward/dist.watson_stick_zeppelin/pgse",
+     "jax_f32/forward/dist.watson_stick_zeppelin/pte",
+     "jax_f32/forward/dist.watson_stick_zeppelin/ste",
+     "jax_f32/forward/ref.bingham_noddi/legacy",
+     "jax_f32/forward/ref.bingham_noddi/pgse",
+     "jax_f32/forward/ref.noddi/legacy",
+     "jax_f32/forward/ref.noddi/pgse",
+     "jax_f32/forward/ref.noddi/ste",
+     "jax_f32/forward/ref.noddida/pgse"
+    ],
+    "jax_f64": [
+     "jax_f64/forward/dist.bingham_stick_zeppelin/pgse",
+     "jax_f64/forward/dist.bingham_stick_zeppelin/ste",
+     "jax_f64/forward/dist.watson_cylinder_zeppelin/legacy",
+     "jax_f64/forward/dist.watson_cylinder_zeppelin/pgse",
+     "jax_f64/forward/dist.watson_stick_zeppelin/legacy",
+     "jax_f64/forward/dist.watson_stick_zeppelin/pgse",
+     "jax_f64/forward/dist.watson_stick_zeppelin/pte",
+     "jax_f64/forward/dist.watson_stick_zeppelin/ste",
+     "jax_f64/forward/ref.bingham_noddi/legacy",
+     "jax_f64/forward/ref.bingham_noddi/pgse",
+     "jax_f64/forward/ref.noddi/legacy",
+     "jax_f64/forward/ref.noddi/pgse",
+     "jax_f64/forward/ref.noddi/ste",
+     "jax_f64/forward/ref.noddida/pgse"
     ]
    }
   }

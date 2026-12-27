@@ -150,7 +150,7 @@ def _g1ball_rh_fn(b_shell, cos_sq_rh, _sin_sq_rh, params):
 
 # Map from model class to RH function
 from ..signal_models.gaussian_models import G1Ball, G2Zeppelin
-from ..signal_models.cylinder_models import C1Stick
+from ..signal_models.cylinder_models import C1Stick, C4CylinderGaussianPhaseApproximation
 
 _JAX_RH_FNS = {
     G1Ball:      _g1ball_rh_fn,
@@ -159,9 +159,61 @@ _JAX_RH_FNS = {
 }
 
 
+def _c4cylinder_closed_form_rh(inner_model, acquisition_scheme, max_sh_order):
+    """The closed-form harmonics of the Gaussian-phase cylinder: ``(shell_rh)(shell_entry, params) -> (N_rh,)``.
+
+    The kernel along the gradient is ``exp(-b lambda_par t^2) exp(-beta (1 - t^2))`` (see
+    ``C4CylinderGaussianPhaseApproximation.rotational_harmonics_representation``), summed by Gauss-Legendre with the
+    nodes of ``jax.kernel_rh_jax`` for the largest exponent the scheme and the parameter ranges allow.
+    """
+    from .kernel_rh_jax import kernel_rh_jax, kernel_rh_nodes, pgse_exponent_across_jax
+    lambda_max = max(float(inner_model.parameter_ranges['lambda_par'][1]) * 1e-9, inner_model.diffusion_perpendicular)
+    t, weighted = kernel_rh_nodes(float(np.max(acquisition_scheme.shell_bvalues)) * lambda_max, max_sh_order // 2 + 1)
+    D, gamma = float(inner_model.diffusion_perpendicular), float(inner_model.gyromagnetic_ratio)
+
+    def shell_rh(entry, params):
+        beta = pgse_exponent_across_jax(entry['g'], entry['delta'], entry['Delta'], params['diameter'], D, gamma)
+        return kernel_rh_jax(entry['b'] * params['lambda_par'], beta, t, weighted)[:entry['N_rh']]
+    return shell_rh
+
+
+def _gaussian_closed_form_rh(inner_model, acquisition_scheme, max_sh_order):
+    """The closed-form harmonics of a stick (``across`` = 0) or a zeppelin: kernel ``exp(-b lambda_par t^2 - b
+    lambda_perp (1 - t^2))``, the Gauss-Legendre sum of ``jax.kernel_rh_jax`` (the sampled harmonics it replaces
+    were the ten-angle fit the numpy models dropped for ``gaussian_kernel_rh``)."""
+    from .kernel_rh_jax import kernel_rh_jax, kernel_rh_nodes
+    zeppelin = 'lambda_perp' in inner_model.parameter_ranges
+    lambda_max = float(inner_model.parameter_ranges['lambda_par'][1]) * 1e-9
+    if zeppelin:
+        lambda_max = max(lambda_max, float(inner_model.parameter_ranges['lambda_perp'][1]) * 1e-9)
+    t, weighted = kernel_rh_nodes(float(np.max(acquisition_scheme.shell_bvalues)) * lambda_max, max_sh_order // 2 + 1)
+
+    def shell_rh(entry, params):
+        across = entry['b'] * params['lambda_perp'] if zeppelin else 0.0
+        return kernel_rh_jax(entry['b'] * params['lambda_par'], across, t, weighted)[:entry['N_rh']]
+    return shell_rh
+
+
+_JAX_CLOSED_FORM_RH = {C4CylinderGaussianPhaseApproximation: _c4cylinder_closed_form_rh,
+                       C1Stick: _gaussian_closed_form_rh, G2Zeppelin: _gaussian_closed_form_rh}
+
+
+def _shell_rh_function(inner_model, acquisition_scheme, max_sh_order, cos_sq_rh, sin_sq_rh):
+    """``(entry, params) -> (N_rh,)``: one inner model's rotational harmonics of a shell, in closed form where the
+    model has one and by the angular samples otherwise."""
+    closed = _JAX_CLOSED_FORM_RH.get(type(inner_model))
+    if closed is not None:
+        return closed(inner_model, acquisition_scheme, max_sh_order)
+    rh_fn = _JAX_RH_FNS[type(inner_model)]
+
+    def shell_rh(entry, params):
+        return jnp.dot(entry['inv_rh_mat'], rh_fn(entry['b'], cos_sq_rh, sin_sq_rh, params))[:entry['N_rh']]
+    return shell_rh
+
+
 def _all_inner_models_have_rh(model_obj):
     """Return True iff every inner model has a JAX RH function."""
-    return all(type(m) in _JAX_RH_FNS for m in model_obj.models)
+    return all(type(m) in _JAX_RH_FNS or type(m) in _JAX_CLOSED_FORM_RH for m in model_obj.models)
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +270,9 @@ def build_watson_sh_jax_fn(model_obj, acquisition_scheme):
         indices  = np.where(acquisition_scheme.shell_indices == shell_idx)[0]
         shell_entries.append({
             'b':           b_shell,
+            'g':           None if acquisition_scheme.shell_gradient_strengths is None else float(acquisition_scheme.shell_gradient_strengths[shell_idx]),
+            'delta':       None if acquisition_scheme.shell_delta is None else float(acquisition_scheme.shell_delta[shell_idx]),
+            'Delta':       None if acquisition_scheme.shell_Delta is None else float(acquisition_scheme.shell_Delta[shell_idx]),
             'N_sh':        N_sh,
             'N_rh':        N_rh,
             'indices':     jnp.array(indices, dtype=jnp.int32),
@@ -233,7 +288,8 @@ def build_watson_sh_jax_fn(model_obj, acquisition_scheme):
 
     # Inner model data
     inner_models     = model_obj.models
-    inner_rh_fns     = [_JAX_RH_FNS[type(m)] for m in inner_models]
+    inner_rh_fns     = [_shell_rh_function(m, acquisition_scheme, max_sh_order, cos_sq_rh_jax, sin_sq_rh_jax)
+                        for m in inner_models]
     inner_param_maps = []
     for m in inner_models:
         pm = [(lp, model_obj._inverted_parameter_map[(m, lp)])
@@ -265,9 +321,7 @@ def build_watson_sh_jax_fn(model_obj, acquisition_scheme):
         TE_arr = scheme_jax.get('TE')
 
         for entry in shell_entries:
-            b      = entry['b']
             N_sh   = entry['N_sh']
-            N_rh   = entry['N_rh']
 
             remaining_vf = jnp.array(1.0)
             E_shell = jnp.zeros(len(entry['indices']))
@@ -281,8 +335,7 @@ def build_watson_sh_jax_fn(model_obj, acquisition_scheme):
                 else:
                     vf = remaining_vf
 
-                E_at_rh  = rh_fn(b, cos_sq_rh_jax, sin_sq_rh_jax, inner_p)   # (10,)
-                rh_inner = jnp.dot(entry['inv_rh_mat'], E_at_rh)[:N_rh]       # (N_rh,)
+                rh_inner = rh_fn(entry, inner_p)                              # (N_rh,)
 
                 # Per-inner-model SH convolution
                 rh_per_coef  = rh_inner[order_rh_idx_jax[:N_sh]]
@@ -343,6 +396,9 @@ def build_bingham_sh_jax_fn(model_obj, acquisition_scheme):
         indices  = np.where(acquisition_scheme.shell_indices == shell_idx)[0]
         shell_entries.append({
             'b':           b_shell,
+            'g':           None if acquisition_scheme.shell_gradient_strengths is None else float(acquisition_scheme.shell_gradient_strengths[shell_idx]),
+            'delta':       None if acquisition_scheme.shell_delta is None else float(acquisition_scheme.shell_delta[shell_idx]),
+            'Delta':       None if acquisition_scheme.shell_Delta is None else float(acquisition_scheme.shell_Delta[shell_idx]),
             'N_sh':        N_sh,
             'N_rh':        N_rh,
             'indices':     jnp.array(indices, dtype=jnp.int32),
@@ -362,7 +418,8 @@ def build_bingham_sh_jax_fn(model_obj, acquisition_scheme):
         (model_obj.distribution, 'beta_fraction')]
 
     inner_models     = model_obj.models
-    inner_rh_fns     = [_JAX_RH_FNS[type(m)] for m in inner_models]
+    inner_rh_fns     = [_shell_rh_function(m, acquisition_scheme, max_sh_order, cos_sq_rh_jax, sin_sq_rh_jax)
+                        for m in inner_models]
     inner_param_maps = []
     for m in inner_models:
         pm = [(lp, model_obj._inverted_parameter_map[(m, lp)])
@@ -402,9 +459,7 @@ def build_bingham_sh_jax_fn(model_obj, acquisition_scheme):
         TE_arr = scheme_jax.get('TE')
 
         for entry in shell_entries:
-            b    = entry['b']
             N_sh = entry['N_sh']
-            N_rh = entry['N_rh']
 
             remaining_vf = jnp.array(1.0)
             E_shell = jnp.zeros(len(entry['indices']))
@@ -418,8 +473,7 @@ def build_bingham_sh_jax_fn(model_obj, acquisition_scheme):
                 else:
                     vf = remaining_vf
 
-                E_at_rh  = rh_fn(b, cos_sq_rh_jax, sin_sq_rh_jax, inner_p)
-                rh_inner = jnp.dot(entry['inv_rh_mat'], E_at_rh)[:N_rh]
+                rh_inner = rh_fn(entry, inner_p)
 
                 # Per-inner-model SH convolution
                 rh_per_coef  = rh_inner[order_rh_idx_jax[:N_sh]]
