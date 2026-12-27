@@ -3,7 +3,8 @@
 * A Bingham without a fan (``beta_fraction`` 0) IS a Watson: the two agree to 1e-4 at every row of the reported table
   (a stick, trapezoid pulses of 23 ms, the gradient across / along / slanted to the bundle).
 * A Bingham with a fan (0.3 and 0.8) is compared with a plain sum over the sphere written here: the undispersed kernel
-  of the model at the axes of a Gauss-Legendre x uniform grid, weighted by ``exp(kappa (n.mu)^2 + beta (n.mu_beta)^2)``.
+  of the model at the axes of a Gauss-Legendre x uniform grid, weighted by ``exp(kappa (n.mu)^2 + beta (n.mu_beta)^2)``;
+  the turn of the fan (``psi``) and a tilted bundle, on a waveform that moves in three directions at once.
 * The warning is kept once per model and scheme by a weak mark (never by ``id``), and names the worst breach.
 """
 import builtins
@@ -13,7 +14,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from dmipy_replay.sequences import ogse
+from dmipy_replay.sequences import from_btensor_waveform, ogse
 
 from dmipy_fit.core.acquisition_scheme import AcquisitionScheme
 from dmipy_fit.distributions import distribute_models
@@ -155,6 +156,57 @@ def test_a_bingham_with_a_fan_equals_a_plain_sum_over_the_sphere(kernel_name, b,
             got = model(scheme, **_parameters(model, odi, beta_fraction=beta_fraction, **kernel))
         expected = [_plain_sum(kernel_model, kernel, b, odi, beta_fraction, d) for d in DIRECTIONS.values()]
         assert got == pytest.approx(expected, abs=model.sh_tolerance + 1e-5), (kernel_name, b, odi, beta_fraction)
+
+
+def _three_direction_scheme(b_target):
+    """One waveform that moves in all three directions at once, at rest at its ends and at the 180, refocused."""
+    n, dt = 60, 0.5e-3
+    t = (np.arange(n) + 0.5) / n
+    played = np.stack([np.sin(5.3 * t), 0.6 * np.cos(9.1 * t), 0.8 * np.sin(13.7 * t + 0.4)], axis=1)
+    window = np.sin(np.pi * np.arange(n) / (n - 1))[:, None]
+    window[n // 2 - 2:n // 2 + 2] = 0.0
+    played = window * (played - (window * played).sum(0) / window.sum())             # no net area: refocused at the echo
+    after_180 = np.where(np.arange(n) < n // 2, 1.0, -1.0)[:, None]
+
+    def build(g):
+        return AcquisitionScheme(from_btensor_waveform((g * after_180 * played)[None], dt), require_b0=False)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        return build(np.sqrt(b_target * 1e9 / build(1.0).bvalues[0]))
+
+
+@pytest.mark.parametrize('psi', [0.7, 2.3])
+@pytest.mark.parametrize('kernel_name', list(KERNELS))
+def test_a_turned_fan_about_a_tilted_bundle_on_a_waveform_of_three_directions(kernel_name, psi):
+    """The fan's turn ``psi`` and the bundle's tilt, where every ``(l, m)`` of the kernel counts. Each kernel here is
+    ``exp(-n . A n)`` with a symmetric ``A``, read from the undispersed model at six axes."""
+    kernel_class, kernel = KERNELS[kernel_name]
+    theta, phi = 0.9, -2.1
+    scheme = _three_direction_scheme(8.0)
+    axes = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]], float)
+    axes /= np.linalg.norm(axes, axis=1)[:, None]
+    single = kernel_class()
+    minus_log = [-np.log(single(scheme, mu=[np.arccos(a[2]), np.arctan2(a[1], a[0])], **kernel)[0]) for a in axes]
+    A = np.diag(minus_log[:3])
+    for (i, j), value in zip(((0, 1), (0, 2), (1, 2)), minus_log[3:]):
+        A[i, j] = A[j, i] = value - 0.5 * (minus_log[i] + minus_log[j])
+    n, w = _sphere_grid()
+    signal = np.exp(-np.einsum('ai,ij,aj->a', n, A, n))
+    mu = np.array([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)])
+    mu_beta = utils.rotation_matrix_100_to_theta_phi_psi(theta, phi, psi) @ np.array([0.0, 1.0, 0.0])
+    model = SD2BinghamDistributed([kernel_class()])
+    turned = []
+    for odi, beta_fraction in ((0.05, 0.9), (0.2, 0.8), (0.4, 0.5)):
+        kappa = 1.0 / np.tan(odi * np.pi / 2.0)
+        log_rho = kappa * (n @ mu) ** 2 + beta_fraction * kappa * (n @ mu_beta) ** 2
+        rho = w * np.exp(log_rho - log_rho.max())
+        given = _parameters(model, odi, beta_fraction=beta_fraction, **kernel)
+        given.update(SD2Bingham_1_mu=[theta, phi], SD2Bingham_1_psi=psi)
+        got = model(scheme, **given)[0]
+        assert got == pytest.approx(np.sum(rho * signal) / np.sum(rho), abs=model.sh_tolerance + 1e-5), (odi, psi)
+        turned.append(abs(got - model(scheme, **{**given, 'SD2Bingham_1_psi': 0.0})[0]))
+    assert max(turned) > 1e-3                     # the turn matters here: a lost psi is not within the tolerance
 
 
 # ---------------------------------------------------------------------------------------------------------
