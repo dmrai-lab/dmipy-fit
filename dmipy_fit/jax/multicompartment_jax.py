@@ -249,6 +249,20 @@ def _make_c3cylinder_jax_fn(model_obj, acquisition_scheme=None):
     return _c3cylinder_jax_fn
 
 
+def _refuse_waveform_in_sh_route(model_obj, acquisition_scheme):
+    """The JAX harmonics route of a Watson or Bingham spread reads each shell's b, delta and Delta (a pulsed gradient's
+    scalar description) at the shells' own order (at most 14). A row that plays a gradient waveform is not that signal,
+    and its harmonic order (``SD1WatsonDistributed`` and ``SD2BinghamDistributed`` take it from the same truncation
+    bound on the NumPy waveform path) is not what this route takes: refused by name."""
+    plays = getattr(acquisition_scheme, 'plays_waveform', None)
+    if plays is not None and np.any(plays):
+        raise NotImplementedError(
+            "{}: no JAX route for a scheme with rows that play a gradient waveform ({} of {}): the harmonics route "
+            "evaluates a pulsed gradient at its shell's order, not the waveform at the order the truncation bound "
+            "asks. Evaluate it on the NumPy path (solver other than 'jax').".format(
+                type(model_obj).__name__, int(np.sum(plays)), len(plays)))
+
+
 def _make_watson_jax_fn(model_obj, acquisition_scheme=None):
     """Factory for SD1WatsonDistributed.
 
@@ -257,6 +271,7 @@ def _make_watson_jax_fn(model_obj, acquisition_scheme=None):
     Falls back to numerical hemisphere integration otherwise.
     """
     if acquisition_scheme is not None and _all_inner_models_have_rh(model_obj):
+        _refuse_waveform_in_sh_route(model_obj, acquisition_scheme)
         return build_watson_sh_jax_fn(model_obj, acquisition_scheme)
 
     # Numerical fallback
@@ -282,6 +297,7 @@ def _make_bingham_jax_fn(model_obj, acquisition_scheme=None):
     models have JAX RH functions.  Falls back to numerical integration.
     """
     if acquisition_scheme is not None and _all_inner_models_have_rh(model_obj):
+        _refuse_waveform_in_sh_route(model_obj, acquisition_scheme)
         return build_bingham_sh_jax_fn(model_obj, acquisition_scheme)
 
     inner_jax_fns_dict = {}

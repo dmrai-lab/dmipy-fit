@@ -48,6 +48,7 @@ __all__ = [
     'watson_zonal_ratios_stable',
     'watson_sh_stable',
     'watson_truncation_bound',
+    'truncation_bound',
     'bingham_canonical_sh_stable',
     'bingham_sh_stable',
     'bingham_energy_per_order',
@@ -588,20 +589,23 @@ def watson_tail_energy(kappa, l_max, l_top=160):
     return float(np.sum((2.0 * orders + 1.0) / (4.0 * math.pi) * r ** 2))
 
 
-def watson_truncation_bound(E_lm, E_squared_integral, kappa, l_max):
+def truncation_bound(E_lm, E_squared_integral, tail_energy, l_max):
     r"""A bound, per measurement, on the error of truncating ``S = \int E w d\Omega = sum_lm E_lm w_lm`` at order
-    ``l_max``, for a Watson density ``w`` of concentration ``kappa``.
+    ``l_max``, for a density ``w`` whose energy above ``l_max`` is ``tail_energy`` (``W(L) = sum_{l > L} sum_m w_lm^2``).
 
-    Cauchy-Schwarz on the orders above ``l_max``: ``|S - S_L| <= sqrt(W(L) R(L))`` with ``W(L)`` =
-    :func:`watson_tail_energy` and ``R(L) = \int E^2 d\Omega - \sum_{l <= L} \sum_m E_lm^2`` (Parseval). It holds for
-    any square-integrable kernel and needs only ``E_lm`` up to ``l_max`` and ``\int E^2``.
+    Cauchy-Schwarz on the orders above ``l_max``: ``|S - S_L| <= sqrt(W(L) R(L))`` with
+    ``R(L) = \int E^2 d\Omega - \sum_{l <= L} \sum_m E_lm^2`` (Parseval). It holds for any square-integrable kernel and
+    density and needs only ``E_lm`` up to ``l_max`` and ``\int E^2``. This is the one bound of the Watson and the Bingham
+    density alike (:func:`watson_truncation_bound` is its Watson form).
 
     Parameters
     ----------
     E_lm : ndarray, shape (n_m, (l_max + 1) (l_max + 2) / 2)
-        The kernel's Tournier coefficients up to order ``l_max``.
+        The kernel's Tournier coefficients up to ``l_max``.
     E_squared_integral : array_like, shape (n_m,)
         ``\int E^2 d\Omega`` of each measurement.
+    tail_energy : float
+        ``W(l_max)``, the squared norm of the density above order ``l_max``.
 
     Returns
     -------
@@ -617,7 +621,13 @@ def watson_truncation_bound(E_lm, E_squared_integral, kappa, l_max):
     total = np.asarray(E_squared_integral, dtype=np.float64)
     # the Parseval remainder is a difference of order-one sums: add its float64 rounding allowance
     remainder = np.maximum(total - np.sum(E_lm ** 2, axis=1), 0.0) + 64.0 * np.finfo(np.float64).eps * total
-    return np.sqrt(watson_tail_energy(kappa, l_max) * remainder)
+    return np.sqrt(float(tail_energy) * remainder)
+
+
+def watson_truncation_bound(E_lm, E_squared_integral, kappa, l_max):
+    r""":func:`truncation_bound` for a Watson density ``w = exp(kappa (mu.n)^2) / Z`` of concentration ``kappa``, its tail
+    energy :func:`watson_tail_energy`."""
+    return truncation_bound(E_lm, E_squared_integral, watson_tail_energy(kappa, l_max), l_max)
 
 
 # the smallest truncation tolerance the Parseval remainder resolves in float64 (a difference of two order-one sums)
