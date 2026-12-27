@@ -1300,9 +1300,12 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
         rh_array : array, shape(Nshells, N_rh_coef),
             Rotational harmonics coefficients for each shell.
         """
+        kwargs = dict(kwargs)
+        sh_order = kwargs.pop('sh_order', None)           # the highest order asked for: handed on to every inner model
+        asked = {} if sh_order is None else {'sh_order': sh_order}
         if not all(isinstance(model, AnisotropicSignalModelProperties) for model in self.models):
             # an isotropic model has no harmonics beyond the zeroth: sampled as before
-            return self._sampled_rotational_harmonics(acquisition_scheme, **kwargs)
+            return self._sampled_rotational_harmonics(acquisition_scheme, **kwargs, **asked)
         kwargs = self.add_linked_parameters_to_parameters(kwargs)
         distribution_parameters = {
             parameter: kwargs.get(self._inverted_parameter_map[(self.distribution, parameter)])
@@ -1318,7 +1321,7 @@ class _GammaOrPoissonDistributed(DistributedModel, AnisotropicSignalModelPropert
             for radius, probability in zip(radii, P_radii):
                 parameters[self.target_parameter] = radius * 2
                 weighted.append(probability * model.rotational_harmonics_representation(
-                    acquisition_scheme, **{**parameters, **self._pinned_axis(model)}))
+                    acquisition_scheme, **{**parameters, **self._pinned_axis(model), **asked}))
             rh = np.trapezoid(np.array(weighted), x=radii, axis=0)
             if partial_volume is not None:
                 volume_fraction = remaining_volume_fraction * partial_volume
