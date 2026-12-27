@@ -19,9 +19,6 @@ TOLERANCE = 2e-6
 
 _S4 = ("the JAX Gaussian-phase sphere is the closed form of the pulsed gradient; NumPy integrates the 1000-sample "
        "waveform of the scheme (the waveform-free scheme of the same timing agrees to 0)")
-_GAMMA = ("the JAX diameter integral is a fixed 64-point grid of 0.2 to 25 um, which cuts the tail of the harness's "
-          "midpoint distribution (mean diameter 16 um, 5.7 per cent of it above 25 um); NumPy integrates the "
-          "distribution's own radii (30 points, 6.8 to 32 um)")
 _QUADRATURE = ("a compartment the spherical-harmonic route has no closed form for is integrated by JAX over the "
                "362-vertex hemisphere; NumPy expands it in harmonics")
 LOOSER = {   # (composite, scheme or None for every scheme) -> (bound, reason)
@@ -34,10 +31,6 @@ LOOSER = {   # (composite, scheme or None for every scheme) -> (bound, reason)
     ("dist.watson_stick_T2", "legacy"): (1e-3, _QUADRATURE),
     ("dist.bingham_stick_zeppelin", "pgse"): (1e-5, "the Bingham harmonics at the shell's order, NumPy's at the "
                                                     "order its sh_tolerance (1e-4) bound asks for"),
-    ("ref.axcaliber", None): (0.2, _GAMMA),
-    ("dist.gamma_c3", None): (0.2, _GAMMA),
-    ("dist.gamma_c4", None): (0.2, _GAMMA),
-    ("dist.poisson_c3", None): (0.2, _GAMMA),
 }
 
 _NO_PGSE_TIMING = "needs"          # the refusal names what the scheme lacks

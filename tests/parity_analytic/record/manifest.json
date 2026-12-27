@@ -4242,7 +4242,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.gamma_c3/legacy2": {
-    "sha256": "c5fc0d1fc8d072a2d11eeccd4003626c82cbf64a878876b8f7615654face643b",
+    "sha256": "d55e3f94cb1bf9c2d94cf837296af5342c7c2e486511ee308e52182d3d3ff246",
     "shape": [
      32
     ],
@@ -4250,7 +4250,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.gamma_c3/pgse2": {
-    "sha256": "fc26a2955eede87acacdd64a48ade44e8ef02b30dd7274f479e6333373bc112c",
+    "sha256": "a75510b276d835f978250a0d93dc8313dc3632b6b69eeecf189cdad4585b68be",
     "shape": [
      32
     ],
@@ -4258,7 +4258,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.gamma_c4/legacy2": {
-    "sha256": "5fb757d1f8d4476369c6a2a64e297106ba656349a56924425ec4c02ed1fb0cba",
+    "sha256": "87ab6d6ec8fc83ed90efda5202a7555de71816903d7b5643c6f3c468974f198e",
     "shape": [
      32
     ],
@@ -4266,7 +4266,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.gamma_c4/pgse2": {
-    "sha256": "a76d0cc3f182caa46f2ddac7dd64cf245228388dd5db9103e72011d92d3cf521",
+    "sha256": "adf219d4f08a0f99c3cd3f74861bf78fa70613dc5b44dc41ed9030af490b9cc2",
     "shape": [
      32
     ],
@@ -4274,7 +4274,7 @@
     "bitwise": true
    },
    "jax_f64/forward/dist.poisson_c3/pgse2": {
-    "sha256": "66ecc093f89888abb9c995785b1d384c5c425b294f27b9caad8fa9813762fd7e",
+    "sha256": "d55635b23298b11742728c7810161231ef0f4c3b945753cc219a0865d75d64a2",
     "shape": [
      32
     ],
@@ -4466,7 +4466,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.axcaliber/legacy2": {
-    "sha256": "014412f181d4589060970740d330e630dd12540cd04b90b10f2cfcc279da460c",
+    "sha256": "7ab3fa181e91b792c23470429cb1a7781ee8b708c60119cf79127f2e6a46b7d0",
     "shape": [
      32
     ],
@@ -4474,7 +4474,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.axcaliber/pgse2": {
-    "sha256": "e1741598abbaf5e486a390f643e23bda946b7fe0a61eea0a6cb62b974bb61b6b",
+    "sha256": "484ea3751bf8b3916a1bc05a2e19cb72469c9f0d6cf5ed73542d8bdbbf002880",
     "shape": [
      32
     ],
@@ -5458,6 +5458,11 @@
     "jax_f64": [
      "jax_f64/forward/dist.bingham_stick_zeppelin/pgse",
      "jax_f64/forward/dist.bingham_stick_zeppelin/ste",
+     "jax_f64/forward/dist.gamma_c3/legacy2",
+     "jax_f64/forward/dist.gamma_c3/pgse2",
+     "jax_f64/forward/dist.gamma_c4/legacy2",
+     "jax_f64/forward/dist.gamma_c4/pgse2",
+     "jax_f64/forward/dist.poisson_c3/pgse2",
      "jax_f64/forward/dist.watson_cylinder_zeppelin/legacy",
      "jax_f64/forward/dist.watson_cylinder_zeppelin/pgse",
      "jax_f64/forward/dist.watson_stick_T2/legacy",
