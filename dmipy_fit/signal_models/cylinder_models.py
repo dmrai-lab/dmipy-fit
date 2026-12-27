@@ -147,6 +147,10 @@ class C1Stick(GaussianKernelLM, ModelProperties, AnisotropicSignalModelPropertie
         # the b-tensor form is exact for a pulsed gradient (rank-1 B = b n n^T) and for tensor-valued encodings
         return gaussian.stick_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par_)
 
+    def _axial_diffusivity(self, kwargs):
+        """E = exp(-b lambda_par u^2)."""
+        return self._axial_diffusivity_of_parameter(kwargs)
+
     def rotational_harmonics_representation(self, acquisition_scheme, **kwargs):
         r"""Analytical RH coefficients for the Stick kernel.
 
@@ -282,6 +286,10 @@ class C2CylinderStejskalTannerApproximation(
         self.lambda_par = lambda_par
         self.diameter = diameter
 
+    def _axial_diffusivity(self, kwargs):
+        """E = exp(-b lambda_par u^2) * E_perp, with E_perp the restricted radial attenuation (modulus <= 1)."""
+        return self._axial_diffusivity_of_parameter(kwargs)
+
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         r'''
         Estimates the signal attenuation.
@@ -413,6 +421,10 @@ class C3CylinderCallaghanApproximation(
         self.diameter = diameter
         self.number_of_roots = number_of_roots
         self.number_of_functions = number_of_functions
+
+    def _axial_diffusivity(self, kwargs):
+        """E = exp(-b lambda_par u^2) * E_perp, with E_perp the Callaghan radial attenuation (modulus <= 1)."""
+        return self._axial_diffusivity_of_parameter(kwargs)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         r'''
@@ -1185,6 +1197,10 @@ class C5CylinderMatrixMethod(ModelProperties, AnisotropicSignalModelProperties):
             return {}
         cos_par = self._parallel_projection(acquisition_scheme, fixed["mu"])
         return {"lambda_par": -acquisition_scheme.bvalues * cos_par ** 2}
+
+    def _axial_diffusivity(self, kwargs):
+        """E = exp(-b lambda_par u^2) E_perp, E_perp the radial matrix-method attenuation (modulus <= 1)."""
+        return self._axial_diffusivity_of_parameter(kwargs)
 
     def __call__(self, acquisition_scheme, use_jax=False, **kwargs):
         """Signal of the exact-matrix cylinder for the acquisition's gradient waveform.

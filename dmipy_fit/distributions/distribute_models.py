@@ -1,5 +1,6 @@
 import copy
 import inspect
+import warnings
 from collections import OrderedDict
 from itertools import chain
 from typing import Any
@@ -13,7 +14,8 @@ from ..core.signal_model_properties import (
 from ..signal_models._kernel_lm import even_order
 from ..utils import utils
 from ..utils.sh_analytical import (
-    MIN_TRUNCATION_TOLERANCE, watson_sh_stable, watson_truncation_bound, watson_zonal_ratios_stable)
+    DENSITY_TOP_ORDER, MIN_TRUNCATION_TOLERANCE, bingham_energy_per_order, watson_sh_stable, watson_truncation_bound,
+    watson_zonal_ratios_stable)
 from ..utils.spherical_convolution import sh_convolution
 from ..utils.utils import T1_tortuosity, add_linked_parameters, parameter_equality
 
@@ -391,7 +393,45 @@ class DistributedModel:
         sh_order = kwargs.pop('sh_order', None)
         return zonal_harmonics_by_quadrature(
             lambda rh_scheme: self(rh_scheme, **kwargs), acquisition_scheme, type(self).__name__, sh_order,
-            diffusivity=largest_diffusivity(kwargs))
+            diffusivity=largest_diffusivity(kwargs), axial_diffusivity=self._axial_diffusivity(kwargs),
+            exponent_cap=self._exponent_cap(kwargs))
+
+    def _axial_diffusivity(self, kwargs):
+        """The smallest ``lambda_ax`` of the models this one sums or averages without spreading their axes (a bundle of
+        fixed axes; ``|sum f_i E_i| <= sum f_i |E_i| <= exp(-b min lambda_i u^2)`` for fractions summing to one), or
+        ``None`` where one of them has no such factor or the distribution spreads the axes (a Watson or Bingham: the
+        spread widens the kernel beyond ``exp(-b lambda u^2)``)."""
+        if getattr(self, 'distribution', None) is not None:
+            return None
+        kwargs = self.add_linked_parameters_to_parameters(dict(kwargs))
+        values = []
+        for model in self.models:
+            inner = {p: kwargs.get(self._inverted_parameter_map[(model, p)]) for p in model.parameter_ranges}
+            value = getattr(model, '_axial_diffusivity', lambda _kwargs: None)(inner)
+            if value is None:
+                return None
+            values.append(value)
+        return min(values) if values else None
+
+    # A dispersed kernel is the inner kernel smoothed by the density: Funk-Hecke, its harmonics are the inner ones times
+    # the density's ``r_l``, which fall as ``exp(-l (l + 1) / (4 kappa))`` for a Watson of concentration kappa (a Bingham's
+    # concentrations are at most kappa, its coefficients no wider). Above ``l = sqrt(84 kappa)`` less than 1e-9 is left,
+    # however narrow the inner kernel. The harmonics of ``exp(-e u^2)`` reach about ``9 sqrt(e)`` (what the node count of
+    # ``quadrature_nodes`` is made for), so a dispersed kernel is carried by the nodes of ``e = 84 kappa / 81``: the cap
+    # is four times that, ``4 kappa``, and no more nodes are spent on the inner kernel's width.
+    _DISPERSION_EXPONENT_PER_KAPPA = 4.0
+
+    def _exponent_cap(self, kwargs):
+        """The largest exponent ``b lambda`` of this model's kernel on the interval: ``4 kappa`` of a Watson or Bingham
+        density (above), ``None`` where there is no such density."""
+        distribution = getattr(self, 'distribution', None)
+        if not isinstance(distribution, (distributions.SD1Watson, distributions.SD2Bingham)):
+            return None
+        odi = kwargs.get(self._inverted_parameter_map[(distribution, 'odi')])
+        if odi is None:
+            return None
+        kappa = float(np.max(distributions.odi2kappa(np.asarray(odi, dtype=float))))
+        return self._DISPERSION_EXPONENT_PER_KAPPA * kappa
 
     def _set_required_acquisition_parameters(self):
         self._required_acquisition_parameters = []
@@ -490,7 +530,11 @@ class DistributedModel:
     # never below 8, the order the waveform path always used: where it already meets the tolerance the values do not
     # move (a lower order within the tolerance would only add truncation error to a value that was closer)
     _WAVEFORM_L_MAX_FLOOR = 8
-    _WAVEFORM_L_MAX_CEILING = 40   # the cost of the kernel's coefficients grows with the order
+    # The order the declared range needs (odi 0.02 to 0.99, beta_fraction 0 to 1, b up to 150 ms/um^2, lambda up to
+    # 3 um^2/ms; a stick, the narrowest kernel): the smallest order within 1e-4 of the truncation bound is at most 32,
+    # and 44 within the lowest tolerance admitted (1e-7). Beyond the range, or a tolerance below that, the ceiling's order
+    # is taken and a warning says what bound is left. The cost of the kernel's coefficients grows with the order.
+    _WAVEFORM_L_MAX_CEILING = 48
     _ANALYTIC_WATSON_MAX_ORDER = 14   # the Watson recurrence of dmipy-analytic holds to here (it loses digits above ~24)
     _FIRST_PASS_ORDER = 20         # the PGSE path's first look at the kernels' spectrum (clinical weighting stops here)
 
@@ -572,16 +616,29 @@ class DistributedModel:
                 S = E_lm @ w_lm
                 return self._checked_attenuation(
                     S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
-        if self.l_max is not None:
-            raise ValueError(
-                "{}: l_max={} cannot meet sh_tolerance={:g} for '{}' at kappa={:.4g} (truncation bound {:.3g}); "
-                "raise l_max (up to {}) or the tolerance.".format(
-                    type(self).__name__, self.l_max, tol, model_name, kappa, bound, self._WAVEFORM_L_MAX_CEILING))
-        raise ValueError(
-            "{}: no l_max up to {} meets sh_tolerance={:g} for '{}' at kappa={:.4g} (bound {:.3g} at l_max={}); "
-            "relax the tolerance or use a smaller kappa.".format(
-                type(self).__name__, self._WAVEFORM_L_MAX_CEILING, tol, model_name, kappa, bound,
-                self._WAVEFORM_L_MAX_CEILING))
+        # the bound is not met at the ceiling (or at the order the user chose): the last order is taken and said so, once
+        self._warn_truncation(
+            acquisition_scheme, model_name, kappa, None, L, bound, tol,
+            "l_max={} was chosen".format(self.l_max) if self.l_max is not None else
+            "no order up to {} meets it".format(self._WAVEFORM_L_MAX_CEILING))
+        w_lm = watson_sh_stable(mu_cart, kappa, L)
+        S = E_lm @ w_lm
+        return self._checked_attenuation(S, E_lm, w_lm, bound_row, acquisition_scheme, model_name, kappa, L)
+
+    def _warn_truncation(self, acquisition_scheme, model_name, kappa, b, order, bound, tol, reason):
+        """ONE ``UserWarning`` per model and scheme: the harmonic order is what ``reason`` allows and the truncation bound
+        left is ``bound`` (above ``tol``). An evaluation inside a parameter's range never raises (a fit visits all of it)."""
+        seen = acquisition_scheme.__dict__.setdefault('_truncation_warned', set())    # ids of models (a scheme is pickled)
+        if id(self) in seen:
+            return
+        seen.add(id(self))
+        warnings.warn(
+            "{}: '{}' at kappa={:.4g}{}: {}; harmonic order {} leaves a truncation bound of {:.3g}, above "
+            "sh_tolerance={:g}. The signal carries up to that error (and is within the physical range). Relax the "
+            "tolerance, or use a larger odi (smaller concentration), a lower b, or raise the ceiling "
+            "(_WAVEFORM_L_MAX_CEILING).".format(
+                type(self).__name__, model_name, kappa, '' if b is None else ", b = {:g} s/m^2".format(b), reason, order,
+                bound, tol), UserWarning, stacklevel=3)
 
     def sh_convolved_model(self, acquisition_scheme, **kwargs):
         """
@@ -722,14 +779,19 @@ class DistributedModel:
                         acquisition_scheme.unique_dwi_indices]
                     rh_model = rh_model * np.exp(-dwi_TEs / T2)[:, None]
                     vf_t2_pairs.append((volume_fraction, T2))
+                if order is not None and rh_model.shape[1] < order // 2 + 1:
+                    # a kernel with a fixed order of its own: nothing above it (its bound is checked, see
+                    # ``_pgse_shell_orders``), not the order-0 term broadcast over the missing columns
+                    rh_model = np.pad(rh_model, ((0, 0), (0, order // 2 + 1 - rh_model.shape[1])))
                 rh_models = rh_models + volume_fraction * rh_model
             return rh_models, kernels, vf_t2_pairs
 
         shell_orders = {shell: int(acquisition_scheme.shell_sh_orders[shell])
                         for shell in acquisition_scheme.unique_dwi_indices}
         if adaptive:
-            ceiling = self._WAVEFORM_L_MAX_CEILING
-            for top in ((ceiling,) if getattr(self, 'l_max', None) is not None else (self._FIRST_PASS_ORDER, ceiling)):
+            fixed = getattr(self, 'l_max', None)
+            ceiling = max(self._WAVEFORM_L_MAX_CEILING, int(fixed) if fixed is not None else 0)
+            for top in ((ceiling,) if fixed is not None else (self._FIRST_PASS_ORDER, ceiling)):
                 rh_models, kernels, vf_t2_pairs = harmonics(top)
                 orders = self._pgse_shell_orders(
                     acquisition_scheme, kernels, distribution_parameters, shell_orders, top, final=top == ceiling)
@@ -799,63 +861,75 @@ class DistributedModel:
         return np.array(energy)
 
     def _distribution_tail_energy(self, distribution_parameters, top):
-        """``W[k]``, the energy of the density above order ``2k``, for ``k = 0 .. top / 2``. A Watson density's zonal
-        coefficients are known to order 160 (its energy per order is ``(2l + 1) r_l^2 / 4 pi``), a Bingham density's to
-        ``top``, and beyond them the last step is continued geometrically."""
+        """``W[k]``, the energy of the density above order ``2k``, for ``k = 0 .. top / 2``. The energy per order is known
+        to order 160 for a Watson density (``(2 l + 1) r_l^2 / 4 pi``) and for a Bingham one (the squared norm of its
+        coefficients by quadrature, :func:`~dmipy_fit.utils.sh_analytical.bingham_energy_per_order`); above 160 less than
+        1e-30 is left for the concentrations of the declared range (odi 0.02 and up)."""
+        kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
         if isinstance(self.distribution, distributions.SD1Watson):
-            kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
-            orders = np.arange(0, 161, 2)
-            energy = (2.0 * orders + 1.0) / (4.0 * np.pi) * watson_zonal_ratios_stable(kappa, 160) ** 2
-            continuation = 0.0
+            orders = np.arange(0, DENSITY_TOP_ORDER + 1, 2)
+            energy = (2.0 * orders + 1.0) / (4.0 * np.pi) * watson_zonal_ratios_stable(kappa, DENSITY_TOP_ORDER) ** 2
         else:
-            energy = self._energy_per_order(self._distribution_sh(distribution_parameters, top), top)
-            prev, last = energy[-2], energy[-1]
-            ratio = min(last / prev, 0.99) if prev > 0 else 0.0
-            continuation = last * ratio / (1.0 - ratio)
+            beta_fraction = float(np.asarray(distribution_parameters['beta_fraction']).flat[0])
+            energy = bingham_energy_per_order(kappa, kappa * (1.0 - beta_fraction), DENSITY_TOP_ORDER)
         above = np.cumsum(energy[::-1])[::-1]
-        above = np.r_[above[1:], 0.0] + continuation
+        above = np.r_[above[1:], 0.0]
         return above[:top // 2 + 1]
 
     def _pgse_shell_orders(self, acquisition_scheme, kernels, distribution_parameters, floor, top, final):
         """The order of each shell, or ``None`` where the kernels known to order ``top`` cannot show the bound met and
-        ``top`` is not yet the ceiling (``final``: refuse instead)."""
+        ``top`` is not yet the ceiling (``final``: take the order ``top`` and warn, once, what bound is left).
+
+        A kernel that gives fewer columns than ``top`` asks (its harmonics stop at an order of its own: a stored tissue
+        response, an isotropic one) is held to the bound of the columns it does give, and warned about the same way where
+        that is not met; it never asks for a second pass, which it could not answer."""
         tol = self.sh_tolerance if hasattr(self, 'sh_tolerance') else DEFAULT_SH_TOLERANCE
         tail_w = self._distribution_tail_energy(distribution_parameters, top)
         shells = list(acquisition_scheme.unique_dwi_indices)
         orders = dict(floor)
-        worst = {shell: 0.0 for shell in shells}
         fixed = getattr(self, 'l_max', None)
+        unmet = []          # (bound, compartment, shell index, order, reason)
         for model_name, rh in kernels:
             columns = rh.shape[1]
-            if columns < top // 2 + 1:
-                continue            # a kernel with an order of its own (it ignores the request): keeps the shell's
+            kernel_top = min(top, 2 * (columns - 1))
+            limited = kernel_top < top
             for i, shell in enumerate(shells):
-                energy = rh[i, :top // 2 + 1] ** 2            # E_l0^2 = rh_l^2 (zonal)
-                prev, last = energy[-2], energy[-1]
-                ratio = min(last / prev, 0.99) if prev > 0 else 0.0
+                energy = rh[i, :kernel_top // 2 + 1] ** 2           # E_l0^2 = rh_l^2 (zonal)
+                if len(energy) > 1:
+                    prev, last = energy[-2], energy[-1]
+                    ratio = min(last / prev, 0.99) if prev > 0 else 0.0
+                else:
+                    last, ratio = energy[-1], 0.0
                 extra = last * ratio / (1.0 - ratio)
                 tail_r = np.cumsum(energy[::-1])[::-1]
                 tail_r = np.r_[tail_r[1:], 0.0] + extra       # R above order 2k
-                bound = np.sqrt(tail_w * tail_r)
-                candidates = [int(fixed)] if fixed is not None else range(floor[shell], top + 1, 2)
+                bound = np.sqrt(tail_w[:len(tail_r)] * tail_r)
+                if fixed is not None:
+                    candidates = [int(fixed)] if int(fixed) <= kernel_top else [kernel_top]
+                else:
+                    candidates = range(min(floor[shell], kernel_top), kernel_top + 1, 2)
                 for L in candidates:
                     if bound[L // 2] <= tol:
                         orders[shell] = max(orders[shell], L)
-                        worst[shell] = max(worst[shell], float(bound[L // 2]))
                         break
                 else:
-                    if not final:
+                    if not final and not limited:
                         return None
-                    kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
-                    holds = [float(acquisition_scheme.shell_bvalues[s]) for s in shells[:i]
-                             if worst[s] <= tol]
-                    order = fixed if fixed is not None else top
-                    raise ValueError(
-                        "{}: '{}' at kappa={:.4g}, b = {:g} s/m^2: harmonic order {} leaves a truncation bound of "
-                        "{:.3g}, above sh_tolerance={:g}. This scheme holds up to b = {:g} s/m^2 (0 if no shell). "
-                        "Relax the tolerance or use a smaller concentration.".format(
-                            type(self).__name__, model_name, kappa, float(acquisition_scheme.shell_bvalues[shell]),
-                            order, float(bound[order // 2]), tol, max(holds) if holds else 0.0))
+                    L = candidates[-1] if len(candidates) else kernel_top
+                    orders[shell] = max(orders[shell], L)
+                    if limited:
+                        reason = "its kernel's harmonics stop at order {}".format(kernel_top)
+                    elif fixed is not None:
+                        reason = "l_max={} was chosen".format(fixed)
+                    else:
+                        reason = "no order up to {} meets it".format(top)
+                    unmet.append((float(bound[L // 2]), model_name, shell, L, reason))
+        if unmet:       # before the ceiling only a kernel with an order of its own gets here (any other asks for the next pass)
+            bound, model_name, shell, L, reason = max(unmet)
+            kappa = float(np.asarray(distributions.odi2kappa(distribution_parameters['odi'])).flat[0])
+            self._warn_truncation(
+                acquisition_scheme, model_name, kappa, float(acquisition_scheme.shell_bvalues[shell]), L, bound, tol,
+                reason)
         return orders
 
     @staticmethod

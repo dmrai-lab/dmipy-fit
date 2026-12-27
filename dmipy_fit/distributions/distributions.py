@@ -673,13 +673,15 @@ def _bingham_sh(mu_cart, psi, kappa, beta, l_max=8):
     dmipy-sim states a Bingham as a frame (e1, e2, pose axis) and the concentrations about e1 and e2; with the pose
     axis ``mu``, e2 = ``mu_beta`` and e1 their cross product, the density is ``exp(-kappa (n.e1)^2 - (kappa - beta)
     (n.e2)^2)`` up to a constant, so the concentrations are ``(kappa, kappa - beta)``."""
-    from dmipy_analytic.orientation import bingham_sh
+    from ..utils.sh_analytical import bingham_sh_stable
     mu_cart = np.asarray(mu_cart, dtype=np.float64)
     _, theta_mu, phi_mu = cart2sphere(mu_cart)
     mu_beta = utils.rotation_matrix_100_to_theta_phi_psi(float(theta_mu), float(phi_mu), float(psi)).dot(
         np.r_[0., 1., 0.])
     frame = np.stack([np.cross(mu_beta, mu_cart), mu_beta, mu_cart], axis=1)
-    return bingham_sh(frame, (float(kappa), float(kappa - beta)), l_max=l_max)
+    # the analytic coefficients integrate on 32 nodes: off by 1e-9 at order 8 and 2e-6 at order 20 (concentration 32), aliased
+    # above order ~30; the stable ones are accurate at every order
+    return bingham_sh_stable(frame, (float(kappa), float(kappa - beta)), l_max=l_max)
 
 
 def _probability_bingham(kappa, beta, mu, mu_beta, n):

@@ -11,7 +11,7 @@ from scipy.special import eval_legendre
 
 from dmipy_fit.core.acquisition_scheme import acquisition_scheme_from_bvalues
 from dmipy_fit.core.signal_model_properties import (
-    AnisotropicSignalModelProperties, RH_MAX_B_LAMBDA, quadrature_nodes)
+    AnisotropicSignalModelProperties, quadrature_nodes)
 from dmipy_fit.signal_models import cylinder_models as cm
 
 DELTA, BIG_DELTA = 8e-3, 40e-3
@@ -89,13 +89,139 @@ def test_the_number_of_angles_follows_the_width_and_is_never_below_ten():
 
 
 def test_a_kernel_beyond_the_resolved_width_is_refused_by_name_with_the_b_it_holds_up_to():
+    """b lambda 900, once refused (the rule resolved up to 700): the name stays, the kernel is carried: no exception, and
+    the harmonics are those of ``scipy.integrate.quad`` (see ``test_the_harmonics_hold_at_any_b_lambda_...``)."""
     model = cm.C2CylinderStejskalTannerApproximation()
     b = 300e9
-    with pytest.raises(ValueError) as excinfo:
-        model.rotational_harmonics_representation(_scheme(b), lambda_par=3e-9, diameter=4e-6)
-    message = str(excinfo.value)
-    assert 'C2CylinderStejskalTannerApproximation' in message
-    assert 'hold up to b = {:g}'.format(RH_MAX_B_LAMBDA / 3e-9) in message
+    rh = model.rotational_harmonics_representation(_scheme(b), lambda_par=3e-9, diameter=4e-6)[0]
+    expected = _quad_rh(model, _scheme(b), (0, 2), lambda_par=3e-9, diameter=4e-6)
+    np.testing.assert_allclose(rh[[0, 1]], expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+
+B_LAMBDA = (1.0, 100.0, 700.0, 5000.0, 1.5e9)
+
+
+class _KernelRow:
+    """The scheme row of one gradient direction at the angle ``u`` to z, for a model called once per angle (what
+    ``scipy.integrate.quad`` asks for): the b-shell's own timing and q, the direction replaced."""
+
+    def __init__(self, scheme):
+        self._shell = scheme.unique_dwi_indices[0]
+        self._scheme = scheme
+        row = int(np.flatnonzero(scheme.shell_indices == self._shell)[0])
+        for name in ('bvalues', 'qvalues', 'tau', 'delta', 'Delta'):
+            setattr(self, name, np.atleast_1d(np.asarray(getattr(scheme, name)))[row:row + 1])
+
+    def at(self, u):
+        self.gradient_directions = np.array([[np.sqrt(max(1.0 - u * u, 0.0)), 0.0, u]])
+        return self
+
+
+def _quad_rh(model, scheme, orders, **parameters):
+    """``2 pi sqrt((2l+1)/4pi) int_{-1}^{1} E(u) P_l(u) du`` by ``scipy.integrate.quad`` over u in [0, 1], with the
+    kernel's own scale marked as break points (``E`` is even in u)."""
+    from scipy.integrate import quad
+    row = _KernelRow(scheme)
+    b = float(row.bvalues[0])
+    width = 1.0 / np.sqrt(b * parameters['lambda_par'])
+    points = [x for x in (width, 3 * width, 8 * width, 25 * width) if x < 1.0] or None
+    out = []
+    for order in orders:
+        value, _ = quad(lambda u: float(model(row.at(u), mu=[0., 0.], **parameters)[0]) * eval_legendre(order, u),
+                        0.0, 1.0, points=points, limit=400, epsabs=1e-14, epsrel=1e-12)
+        out.append(4.0 * np.pi * np.sqrt((2 * order + 1) / (4.0 * np.pi)) * value)
+    return np.array(out)
+
+
+@pytest.mark.parametrize('name, b_lambda', [('C2', b_lambda) for b_lambda in B_LAMBDA] + [('C3', 100.0), ('C3', 1.5e9)])
+def test_the_harmonics_hold_at_any_b_lambda_against_scipy_quad(name, b_lambda):
+    """b lambda 1 to 1.5e9 (b 3 ms/um2 and lambda 0.5 m2/s: the strongest weighting): the kernel carries
+    ``exp(-b lambda u^2)``, the rule is laid on [0, 7 / sqrt(b lambda)] and nothing is refused."""
+    model = MODELS[name]()
+    b = 3e9
+    parameters = dict(lambda_par=b_lambda / b, diameter=4e-6)
+    scheme = _scheme(b)
+    orders = (0, 2, 8, 14, 20)
+    rh = model.rotational_harmonics_representation(scheme, sh_order=max(orders), **parameters)[0]
+    expected = _quad_rh(model, scheme, orders, **parameters)
+    np.testing.assert_allclose(rh[list(o // 2 for o in orders)], expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+
+def test_a_fixed_number_of_nodes_carries_any_b_lambda_for_a_kernel_with_the_factor():
+    scheme = _scheme(3e9)
+    model = MODELS['C2']()
+    for b_lambda in B_LAMBDA[2:]:
+        model.rotational_harmonics_representation(scheme, lambda_par=b_lambda / 3e9, diameter=4e-6)
+    counts = [key[0] for key in scheme._quadrature_rh_schemes]
+    # b lambda 700, 5000 and 1.5e9 (a factor of 2e6): the node counts differ by the half orders over a shorter interval
+    assert len(counts) == 3 and max(counts) < 40 and max(counts) - min(counts) <= 4
+
+
+def test_a_fit_that_moves_lambda_meets_a_handful_of_rules_not_one_per_evaluation():
+    scheme = _scheme(60e9)
+    model = MODELS['C2']()
+    for lam in np.linspace(1.0e-9, 3.0e-9, 40):
+        model.rotational_harmonics_representation(scheme, lambda_par=lam, diameter=4e-6)
+    assert len(scheme._quadrature_rh_schemes) <= 4
+
+
+@pytest.mark.parametrize('b_lambda', B_LAMBDA)
+def test_a_gated_stick_has_the_harmonics_of_the_stick_at_any_b_lambda(b_lambda):
+    """The gate is an attenuation (modulus at most one) on the base: the gated model takes the base's factor, and its
+    quadrature is the closed form of the stick."""
+    from dmipy_fit.signal_models.attenuation import OccupancyGatedModel
+    scheme = _scheme(3e9)
+    lam = b_lambda / 3e9
+    gated = OccupancyGatedModel(cm.C1Stick(), [])
+    rh = gated.rotational_harmonics_representation(scheme, lambda_par=lam, sh_order=20)[0]
+    expected = cm.C1Stick().rotational_harmonics_representation(scheme, lambda_par=lam, sh_order=20)[0]
+    np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+
+
+class _NoFactorC2(cm.C2CylinderStejskalTannerApproximation):
+    """C2 that does not say it carries the axial factor: its kernel is integrated on the whole interval."""
+
+    def _axial_diffusivity(self, kwargs):
+        return None
+
+
+@pytest.mark.parametrize('b_lambda', [1.0, 100.0, 700.0, 5000.0])
+def test_a_kernel_without_the_factor_is_integrated_on_the_whole_interval_with_enough_nodes(b_lambda):
+    model = _NoFactorC2()
+    scheme = _scheme(3e9)
+    parameters = dict(lambda_par=b_lambda / 3e9, diameter=4e-6)
+    rh = model.rotational_harmonics_representation(scheme, sh_order=14, **parameters)[0]
+    expected = _quad_rh(model, scheme, (0, 4, 14), **parameters)
+    np.testing.assert_allclose(rh[[0, 2, 7]], expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+    assert len(quadrature_nodes(b_lambda, 14)[0]) >= (10 + 5 * np.sqrt(b_lambda)) // 2
+
+
+@pytest.mark.parametrize('b_lambda', [5000.0, 1e7, 1.5e9])
+def test_a_rule_of_many_nodes_is_made_of_panels_and_integrates_the_kernel(b_lambda):
+    """No eigenproblem of the size of the rule: panels of Gauss-Legendre, whole interval."""
+    u, w = quadrature_nodes(b_lambda, 0)
+    assert np.all(np.diff(u) > 0) and u[0] > 0 and u[-1] < 1
+    exact = 0.5 * np.sqrt(np.pi / b_lambda) * 2.0       # int_{-1}^{1} exp(-b u^2) du, w is doubled on u > 0
+    assert np.sum(w * np.exp(-b_lambda * u ** 2)) == pytest.approx(exact, rel=1e-9)
+
+
+@pytest.mark.parametrize('b_lambda', [100.0, 5000.0, 1.5e9])
+def test_a_dispersed_kernel_is_no_narrower_than_its_dispersion(b_lambda):
+    """A Watson-spread stick (concentration 31.8) at b lambda 100, 5000 and 1.5e9: the interval stays whole (the spread
+    widens the kernel beyond ``exp(-b lambda u^2)``), the number of nodes is that of the dispersion, not of the stick,
+    and the harmonics are the stick's closed form times the density's ratios (Funk-Hecke)."""
+    from dmipy_fit.distributions.distribute_models import SD1WatsonDistributed
+    from dmipy_fit.utils.sh_analytical import gaussian_kernel_rh, watson_zonal_ratios_stable
+    b = 3e9
+    lam = b_lambda / b
+    model = SD1WatsonDistributed([cm.C1Stick()])
+    scheme = _scheme(b)
+    rh = model.rotational_harmonics_representation(
+        scheme, sh_order=14, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=0.02, C1Stick_1_lambda_par=lam)[0]
+    kappa = 1.0 / np.tan(0.02 * np.pi / 2.0)
+    expected = gaussian_kernel_rh(b, lam, 0.0, sh_order=14) * watson_zonal_ratios_stable(kappa, 14)
+    np.testing.assert_allclose(rh, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+    assert max(key[0] for key in scheme._quadrature_rh_schemes) < 60
 
 
 def test_the_quadrature_replaces_the_samples_for_the_base_class():

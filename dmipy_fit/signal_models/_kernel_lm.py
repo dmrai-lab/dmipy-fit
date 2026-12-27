@@ -30,7 +30,7 @@ class GaussianKernelLM:
 
         ``l_max`` is the harmonic order of the expansion, shape ``(n_m, (l_max+1)(l_max+2)/2)``. Its default keeps
         this low-level kernel's earlier behaviour; a dispersed signal needs the order its distribution requires
-        (``SD1WatsonDistributed`` derives it from ``kappa`` and a tolerance, and refuses one that cannot meet it).
+        (``SD1WatsonDistributed`` derives it from ``kappa`` and a tolerance, and warns of the bound left where it cannot meet it).
         """
         self._require_waveform(acquisition_scheme, 'signal_lm')
         l_max = even_order(l_max, 'l_max')

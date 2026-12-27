@@ -107,8 +107,9 @@ def test_watson_distributed_matches_direct_average(case, oracles):
 
 
 def test_l_max_8_is_refused_at_kappa_16():
-    """The order 8 that signal_lm once hard-coded cannot meet the tolerance at kappa = 16: refused, by name."""
-    with pytest.raises(ValueError, match=r"l_max=8 cannot meet sh_tolerance"):
+    """The order 8 that signal_lm once hard-coded cannot meet the tolerance at kappa = 16: warned, by name, with the bound
+    left (an order the user chose is never an exception from inside an evaluation)."""
+    with pytest.warns(UserWarning, match=r"l_max=8 was chosen; harmonic order 8 leaves a truncation bound of"):
         _dispersed(CASES[1], l_max=8)
 
 
@@ -126,13 +127,15 @@ def test_tolerance_below_the_resolvable_floor_is_refused():
 
 
 def test_unreachable_tolerance_is_refused_not_truncated():
-    """Where no order up to the ceiling meets the tolerance (here a ceiling of 8 at kappa = 16) the model raises."""
+    """Where no order up to the ceiling meets the tolerance (here a ceiling of 8 at kappa = 16) the ceiling's order is taken
+    and one warning says what bound is left."""
     model = SD1WatsonDistributed([C4()])
     model._WAVEFORM_L_MAX_CEILING = 8
     kw = {n: ([0.0, 0.0] if n.endswith('mu') else ODI if n.endswith('odi') else DIAMETER if 'diameter' in n else D)
           for n in model.parameter_names}
-    with pytest.raises(ValueError, match="no l_max up to 8"):
-        model(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), **kw)
+    with pytest.warns(UserWarning, match="no order up to 8 meets it; harmonic order 8 leaves a truncation bound of"):
+        E = model(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), **kw)
+    assert np.all(np.isfinite(E))
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -250,7 +253,7 @@ def test_explicit_order_is_refused_if_any_row_fails_it(monkeypatch):
     model = SD1WatsonDistributed([C4()], l_max=8)
     per_row = _per_row_first_order(scheme, KAPPA, model.sh_tolerance)
     assert per_row.min() <= 8 < per_row.max()             # the rest row meets order 8, the others do not
-    with pytest.raises(ValueError, match=r"l_max=8 cannot meet sh_tolerance"):
+    with pytest.warns(UserWarning, match=r"l_max=8 was chosen; harmonic order 8 leaves a truncation bound of"):
         model(scheme, **_kw(model, KAPPA))
 
 

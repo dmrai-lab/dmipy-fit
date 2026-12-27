@@ -1,6 +1,6 @@
 """The harmonic order of a Watson- or Bingham-dispersed signal on a pulsed-gradient scheme follows a stated truncation
-bound (``sh_tolerance``, 1e-4 of S0), not the shell's b alone, and a request the ceiling (40) cannot meet is refused by
-name. Held against plain quadrature over the sphere written in the tests.
+bound (``sh_tolerance``, 1e-4 of S0), not the shell's b alone, and a request the ceiling (48) cannot meet is warned about
+by name, once. Held against plain quadrature over the sphere written in the tests.
 """
 import numpy as np
 import pytest
@@ -79,21 +79,26 @@ def test_cylinders_without_a_closed_form_match_the_quadrature(name, model_class,
 
 
 def test_a_kernel_the_ceiling_cannot_carry_is_refused_by_name_with_the_b_it_holds_up_to():
-    """A stick of 3 um2/ms at b 150 ms/um2 (kernel 0.05 rad wide) in a bundle of concentration 320: the order 40 leaves
-    a bound above 1e-4, so the shells that do meet it are named by their b and the one that does not is refused."""
+    """A stick of 3 um2/ms at b 150 ms/um2 (kernel 0.05 rad wide) in a bundle of concentration 320 (outside the declared
+    range): no order up to the ceiling meets 1e-4. The ceiling's order is taken, no exception, and ONE warning names the
+    model, the compartment, the shell's b and the bound left."""
     scheme = _scheme([2e9, 150e9], [GRADIENTS['across']])
     model = SD1WatsonDistributed([cm.C1Stick()])
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.warns(UserWarning) as record:
+        E = model(scheme, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=_odi_of_kappa(320.0), C1Stick_1_lambda_par=3e-9)
         model(scheme, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=_odi_of_kappa(320.0), C1Stick_1_lambda_par=3e-9)
-    message = str(excinfo.value)
-    assert 'SD1WatsonDistributed' in message and "'C1Stick_1'" not in message and 'C1Stick' in message
-    assert 'sh_tolerance=0.0001' in message and 'holds up to b = 2e+09' in message
+    assert len(record) == 1
+    message = str(record[0].message)
+    assert 'SD1WatsonDistributed' in message and "'C1Stick_1_'" in message
+    assert 'sh_tolerance=0.0001' in message and 'b = 1.5e+11' in message and 'harmonic order 48' in message
+    assert np.all(np.isfinite(E)) and np.all((E >= 0.0) & (E <= 1.0))
 
 
 def test_a_fixed_l_max_that_cannot_meet_the_tolerance_is_refused():
+    """The order the user chose is taken and warned about (once), never an exception."""
     scheme = _scheme([60e9], [GRADIENTS['across']])
     model = SD1WatsonDistributed([cm.C1Stick()], l_max=8)
-    with pytest.raises(ValueError, match='harmonic order 8'):
+    with pytest.warns(UserWarning, match='harmonic order 8 leaves a truncation bound of'):
         model(scheme, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=0.02, C1Stick_1_lambda_par=1.7e-9)
 
 
