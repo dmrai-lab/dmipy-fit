@@ -601,6 +601,45 @@ class MultiCompartmentModel(MultiCompartmentModelProperties):
                                            fitted_mt_fractions,
                                            fitted_sigma=fitted_sigma)
 
+    def sample(self, acquisition_scheme, data, priors=None, noise="rician", *, sigma, n_samples, burn_in, thin,
+               chains=2, seed, sigma_range=(0.001, 0.5), init=None, S0=None):
+        """Samples of the posterior of the model's free parameters, per voxel, instead of one best fit.
+
+        The forward model, parameter ranges and scales, and the fixed / linked / equal parameters are those of
+        :meth:`fit` (``simulate_signal``, in SI units); data are divided by the same ``S0``. The sampler is adaptive
+        Metropolis whose adaptation ends with the burn-in, run as ``chains`` independent chains. Details, priors and
+        the measure on the fractions: :mod:`dmipy_fit.posterior.sampling`.
+
+        Parameters
+        ----------
+        acquisition_scheme, data : as for :meth:`fit`; ``data`` ``(..., N_dwis)``, or ``None`` for no data (the
+            samples then follow the priors).
+        priors : dict or None,
+            ``{parameter name: prior}`` with the priors of :mod:`dmipy_fit.posterior.priors` (``Uniform()`` over the
+            parameter's range when absent); ``'fractions'``: ``Dirichlet(alpha)`` for the partial volumes (default
+            ``Dirichlet(1)``, uniform on the simplex); ``'partial_volume_i/partial_volume_j'``: a scalar prior on a
+            ratio of fractions; an orientation takes ``UniformSphere()`` (uniform on the sphere, not in the angles).
+        noise : 'rician' or 'gaussian', the likelihood.
+        sigma : float or scalar Prior, noise standard deviation in units of ``S0`` (``1 / SNR0``); a prior is
+            sampled with the parameters (cut to ``sigma_range``). ``None`` allowed when ``data`` is ``None``.
+        n_samples, burn_in, thin : draws kept per chain; iterations of adaptation, discarded; keep every ``thin``-th.
+        chains : independent chains (``>= 2``).
+        seed : integer; the same seed gives the same samples.
+        sigma_range : bounds of a sampled sigma.
+        init : dict ``{name: values}`` of start values per chain (optional; else dispersed over the support).
+        S0 : the normalisation, a number or one per voxel; default as :meth:`fit` estimates it.
+
+        Returns
+        -------
+        :class:`dmipy_fit.posterior.PosteriorSamples`: ``samples`` per parameter (model names and units),
+        ``log_posterior``, ``acceptance_rate``, ``rhat`` and ``ess`` (split R-hat, effective sample size), and the
+        priors, likelihood, sampler and seed in words.
+        """
+        from ..posterior.sampling import sample_posterior
+        return sample_posterior(self, acquisition_scheme, data, priors=priors, noise=noise, sigma=sigma,
+                                n_samples=n_samples, burn_in=burn_in, thin=thin, chains=chains, seed=seed,
+                                sigma_range=sigma_range, init=init, S0=S0)
+
     def simulate_signal(self, acquisition_scheme, parameters_array_or_dict):
         """
         Function to simulate diffusion data for a given acquisition_scheme
