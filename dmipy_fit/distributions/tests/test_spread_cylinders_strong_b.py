@@ -241,3 +241,17 @@ def test_a_stored_tissue_response_gives_the_order_asked_as_far_as_it_stores():
     beyond = response.rotational_harmonics_representation(hcp, sh_order=2 * stored + 20)
     assert beyond.shape[1] == stored
     np.testing.assert_array_equal(beyond[:, :default.shape[1]], default)
+
+
+def test_a_diameter_distribution_takes_the_requested_order():
+    """Gamma-distributed C4 gave the shells' own columns whatever was asked; it hands the order on to its inner models."""
+    from dmipy_fit.distributions.distribute_models import DD1GammaDistributed
+    model = DD1GammaDistributed([cm.C4CylinderGaussianPhaseApproximation()])
+    scheme = _scheme([1e9, 3e9], [GRADIENTS['across']])
+    parameters = {'DD1Gamma_1_alpha': 4.0, 'DD1Gamma_1_beta': 0.5e-6,
+                  'C4CylinderGaussianPhaseApproximation_1_lambda_par': 1.7e-9}
+    default = model.rotational_harmonics_representation(scheme, **parameters)
+    asked = model.rotational_harmonics_representation(scheme, sh_order=40, **parameters)
+    assert asked.shape[1] == 21 > default.shape[1]
+    given = default != 0.0
+    np.testing.assert_allclose(asked[:, :default.shape[1]][given], default[given], rtol=0, atol=1e-9)
