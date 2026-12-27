@@ -1929,7 +1929,7 @@
     "bitwise": true
    },
    "numpy/composite/dist.bingham_stick_zeppelin/pgse": {
-    "sha256": "eeb71382d7c0979768efb807a19f8ea0d395f97bb2d2c3fef7d1d3e44ca29f8a",
+    "sha256": "0844760984a8a75239e0477bda5fe536f7b97ad139561edbcdd7e028e91d07c7",
     "shape": [
      32
     ],
@@ -2305,7 +2305,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.bingham_noddi/pgse": {
-    "sha256": "ce5c24f0ebcc2419417ec057f55a396675bac30f0304c6f6c1b634c86c83cfa6",
+    "sha256": "e31ae33a0782dcc8d1d2ef34ac796e149c666dbd1d7a93b272696835c957b692",
     "shape": [
      32
     ],
