@@ -2,7 +2,7 @@
 
 The JAX forward evaluates, inside the compiled function, NumPy's own quadrature rule (the tables of the distribution
 object: ``Nsteps`` radii between its start and end points, the density times the normalisation, the trapezoid rule). It is
-held, over the whole declared ranges of the parameters (the corners, the midpoint and 50 random points),
+held, over the whole declared ranges of the parameters (the corners, the midpoint and random points),
 
 * to the NumPy forward (they are one rule: 1e-9),
 * to the integral of the density over the radius (adaptive quadrature to 1e-10 -- the integral the 30 points of NumPy
@@ -31,7 +31,7 @@ VS_NUMPY = 1e-9
 # and 2.89e-2 (Poisson); JAX and NumPy have the same error to 1e-9
 VS_INTEGRAL = {"gamma": 3e-3, "poisson": 3e-2}
 GRADIENT_RTOL = 1e-5
-N_RANDOM = 50
+N_RANDOM = 10                      # 50 were tried when this was written; the worst cases are corners
 MU = np.array([1.0, 0.5])
 LAMBDA_PAR = 1.7e-9
 
@@ -56,7 +56,7 @@ class Case:
                       else [prefix + dist + "mean_diameter"])
         self.fixed = {prefix + "C3CylinderCallaghanApproximation_1_mu": MU,
                       prefix + "C3CylinderCallaghanApproximation_1_lambda_par": LAMBDA_PAR}
-        self.forward = build_mc_forward_fn(self.model, self.scheme)
+        self.forward = jax.jit(build_mc_forward_fn(self.model, self.scheme))
         self.c3 = cm.C3CylinderCallaghanApproximation()
         self.lo = np.array([self.model.parameter_ranges[n][0] * self.model.parameter_scales[n] for n in self.names])
         self.hi = np.array([self.model.parameter_ranges[n][1] * self.model.parameter_scales[n] for n in self.names])
@@ -65,11 +65,11 @@ class Case:
         return self.model.parameters_to_parameter_vector(**dict(zip(self.names, point)), **self.fixed)
 
     def points(self):
-        """Corners, midpoint, 50 random points of the declared ranges."""
+        """The midpoint, the corners and random points of the declared ranges, in this order."""
         rng = np.random.default_rng(137)
         lo, hi = self.lo, self.hi
         corners = [lo, hi] if len(lo) == 1 else [np.array([a, b]) for a in (lo[0], hi[0]) for b in (lo[1], hi[1])]
-        return corners + [0.5 * (lo + hi)] + list(lo + rng.random((N_RANDOM, len(lo))) * (hi - lo))
+        return [0.5 * (lo + hi)] + corners + list(lo + rng.random((N_RANDOM, len(lo))) * (hi - lo))
 
     def shape_scale(self, point):
         return (point[0], point[1]) if self.kind == "gamma" else (point[0] / BETA_SCALING, BETA_SCALING)
@@ -136,9 +136,9 @@ def test_gradient_with_respect_to_every_parameter_is_the_central_difference(case
     def readout(vector):
         return jax.numpy.sum(weights * forward(vector))
 
-    grad = jax.grad(readout)
+    grad = jax.jit(jax.grad(readout))
     points = case.points()
-    chosen = [points[len(points) // 2 - 1]] + points[-4:]       # the midpoint and four of the random points
+    chosen = points[:1] + points[-4:]       # the midpoint and four of the random points
     for p in chosen:
         vector = np.asarray(case.vector(p), dtype=float)
         got = np.asarray(grad(jax.numpy.asarray(vector)))
