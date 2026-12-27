@@ -97,12 +97,14 @@ model = build_white_matter_model(include_csf=False)
 | `distributions/` | Watson / Bingham dispersion, Gamma diameter distribution |
 | `optimizers/`, `optimizers_fod/` | brute2fine, MIX, multi-tissue NNLS; `multistart_least_squares` (SciPy from a start set, best kept; `exchange_starts` for Karger/NEXI; fixed fractions allowed) and its batched twin `jax/levenberg_marquardt.levenberg_marquardt_fit` (whole images / bootstrap replicates); CSD (Tournier / cvxpy); the batched device versions are `jax/csd_tournier_jax.py` / `torch/csd_tournier_torch.py` (`solver='csd_tournier07_jax'` / `'csd_tournier07_torch'`, the Tournier iteration for a whole image, fixed kernel), `torch/csd_msmt_torch.py` (`solver='csd_msmt_torch'`, multi-tissue CSD with the fractions estimated: an interior-point method for a whole image, cvxpy's problem) and `jax/csd_jax.py` (`solver='csd_jax'`, the QP by OSQP) |
 | `custom_optimizers/reference_models.py` | named literature models (NODDI, NEXI, SANDI, VERDICT, IMPULSED, …) |
+| `posterior/` | `model.sample(scheme, data, sigma=…, n_samples=…, burn_in=…, thin=…, seed=…)` (`MultiCompartmentModel.sample`): draws of the posterior per voxel, not one best fit — `priors` (Uniform default, Beta, LogNormal, Gamma, Normal; `UniformSphere`; `Dirichlet` / a ratio of fractions), `likelihood` (Rician, Gaussian), `sampler` (adaptive Metropolis, adaptation ends at the burn-in), `diagnostics` (split R-hat, ESS); the forward model is `simulate_signal`, as in `fit`; see `docs/posterior_samples.md` |
 | `jax/` | GPU signal models, `vmap_fit`, DTI/CSD/fractions — the `solver="jax"` backend |
 | `white_matter/` | `build_white_matter_model()`, `mwf.t2_spectrum_mwf()` |
 | `tissue_response/`, `audit/` (citation graph, methods section), `utils/` | responses (`three_tissue_response_dhollander16(scheme, data, mask=...)`, the brain mask required; the tensors on `backend='torch'` (`torch/dti_torch.py`) or `'jax'`), cited constants, helpers, GPU mem cap |
 
 ## Where to look for X
 
+- **Posterior samples / uncertainty of a fit** → `model.sample(...)` (`posterior/`, `docs/posterior_samples.md`).
 - **Orientation dispersion** → `distributions/` (Watson/Bingham) + SH framework.
 - **CSD / fibre ODFs** → `core/spherical_harmonics_framework.py`, `optimizers_fod/`.
 - **T2 / surface relaxivity on a compartment** → `signal_models/attenuation.py`
