@@ -19,7 +19,7 @@ def _scheme():
     rng = np.random.default_rng(7)
     directions = rng.normal(size=(24, 3))
     directions /= np.linalg.norm(directions, axis=1)[:, None]
-    bvalues = np.r_[0.0, np.full(12, 1e9), np.full(11, 2.5e9)]
+    bvalues = np.r_[0.0, np.full(8, 1e9), np.full(8, 10e9), np.full(7, 30e9)]       # b up to 30 ms/um2: order 26 at odi 0.02
     return acquisition_scheme_from_bvalues(bvalues, directions, 0.01, 0.03)
 
 
