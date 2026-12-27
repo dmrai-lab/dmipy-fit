@@ -19,6 +19,7 @@ from dmipy_analytic.jax import relaxation as jrelaxation
 from dmipy_analytic.jax.restricted import plane as jplane
 from dmipy_analytic.jax.restricted import sphere as jsphere
 
+from .diameter_quadrature import diameter_quadrature
 from .encoding_shape import is_linear_encoding, require_encoding_shape, require_scheme_parameters
 from .jax_compat import scheme_to_jax, unitsphere2cart_1d_jax
 from .signal_models_jax import (
@@ -27,6 +28,7 @@ from .signal_models_jax import (
     build_c3cylinder_jax_fn,
 )
 from .exchange_models_jax import karger_signal, karger_isotropic_signal, nexi_spherical_mean
+from ..core.constants import BETA_SCALING
 from ..signal_models.gaussian_models import G1Ball, G2Zeppelin, G3TemporalZeppelin
 from ..signal_models.exchange_models import X0GeneralizedKarger, X1NEXI
 # Backward-compat alias: X1KargerModel was renamed to X0GeneralizedKarger
@@ -398,11 +400,9 @@ def _make_dd1gamma_jax_fn(model_obj, acquisition_scheme=None):
             "DD1GammaDistributed. models={}".format(
                 [type(m).__name__ for m in model_obj.models]))
 
-    # Static quadrature grid over cylinder diameter (compile-time constants)
-    _N_QUAD = 64
-    _D_MIN, _D_MAX = 0.2e-6, 25.0e-6        # 0.2 µm – 25 µm (diameter, metres)
-    _quad_d = jnp.array(
-        np.linspace(_D_MIN, _D_MAX, _N_QUAD), dtype=np.float64)
+    # The diameters follow the distribution (NumPy's own rule, see diameter_quadrature.py): a fixed number of
+    # points whose places move with (alpha, beta) inside the compiled function.
+    _distribution = model_obj.distribution
 
     if inner_c3 is not None:
         # ── C3 Callaghan path ──────────────────────────────────────────────
@@ -420,11 +420,7 @@ def _make_dd1gamma_jax_fn(model_obj, acquisition_scheme=None):
                 params[_cyl_param_prefix + 'mu'])
             lambda_par = params[_cyl_param_prefix + 'lambda_par']
 
-            _quad_r = _quad_d / 2.0
-            log_w = (alpha - 1.0) * jnp.log(_quad_r) - _quad_r / beta
-            log_w = log_w - jnp.max(log_w)
-            w = jnp.exp(log_w)
-            w = w / jnp.sum(w)
+            _quad_d, w = diameter_quadrature(_distribution, alpha, beta)
 
             def cyl_at_d(d):
                 return c3_fn(
@@ -457,11 +453,7 @@ def _make_dd1gamma_jax_fn(model_obj, acquisition_scheme=None):
                 params[_cyl_param_prefix + 'mu'])
             lambda_par = params[_cyl_param_prefix + 'lambda_par']
 
-            _quad_r = _quad_d / 2.0
-            log_w = (alpha - 1.0) * jnp.log(_quad_r) - _quad_r / beta
-            log_w = log_w - jnp.max(log_w)
-            w = jnp.exp(log_w)
-            w = w / jnp.sum(w)
+            _quad_d, w = diameter_quadrature(_distribution, alpha, beta)
 
             def cyl_at_d(d):
                 return c4cylinder_signal(
@@ -509,11 +501,7 @@ def _make_dd2poisson_jax_fn(model_obj, acquisition_scheme=None):
         inner_c3.diffusion_perpendicular,
     )
 
-    _N_QUAD = 64
-    _D_MIN, _D_MAX = 0.2e-6, 25.0e-6
-    _quad_d = jnp.array(
-        np.linspace(_D_MIN, _D_MAX, _N_QUAD), dtype=np.float64)
-    _BETA = np.float64(1e-6)   # fixed scale = 1 µm (Poisson parameterization)
+    _distribution = model_obj.distribution       # NumPy's own rule for the diameters (see diameter_quadrature.py)
 
     def dd2poisson_jax_fn(scheme_jax, params):
         mu_diam    = params['DD2Poisson_1_mean_diameter']   # mean diameter (m)
@@ -522,15 +510,8 @@ def _make_dd2poisson_jax_fn(model_obj, acquisition_scheme=None):
         lambda_par = params[
             'C3CylinderCallaghanApproximation_1_lambda_par']
 
-        # Gamma(alpha=mu/BETA, scale=BETA) PDF weights — over RADII r = d/2.
-        # Analytical model: stats.gamma(alpha, scale=BETA) over radii,
-        # diameter = 2*r.  Evaluate PDF at r = _quad_d / 2.
-        alpha = mu_diam / _BETA
-        _quad_r = _quad_d / 2.0
-        log_w = (alpha - 1.0) * jnp.log(_quad_r) - _quad_r / _BETA
-        log_w = log_w - jnp.max(log_w)
-        w = jnp.exp(log_w)
-        w = w / jnp.sum(w)
+        # Gamma(alpha=mu/BETA_SCALING, scale=BETA_SCALING) over the radii, diameter = 2 * radius
+        _quad_d, w = diameter_quadrature(_distribution, mu_diam / BETA_SCALING, BETA_SCALING)
 
         def c3_at_d(d):
             return c3_fn(
