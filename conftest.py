@@ -35,6 +35,7 @@ _FLOAT64_MODULES = {
     "test_occupancy_gated_jax",     # occupancy-gated (T2 / surface relaxivity) parity vs numpy
     "test_q0_timings",              # C4 cylinder JAX forwards on b = 0 rows (Van Gelderen)
     "test_c4_closed_form_jax",      # C4 closed-form harmonics, parity vs numpy and the gradients
+    "test_jax_encoding_shape",      # every harness composite, JAX forward vs numpy to 2e-6
 }
 
 

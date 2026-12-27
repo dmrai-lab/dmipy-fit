@@ -19,6 +19,7 @@ from dmipy_analytic.jax import relaxation as jrelaxation
 from dmipy_analytic.jax.restricted import plane as jplane
 from dmipy_analytic.jax.restricted import sphere as jsphere
 
+from .encoding_shape import is_linear_encoding, require_encoding_shape, require_scheme_parameters
 from .jax_compat import scheme_to_jax, unitsphere2cart_1d_jax
 from .signal_models_jax import (
     c2cylinder_signal,
@@ -53,6 +54,7 @@ from ..distributions.distribute_models import (
 )
 from .distributed_models_jax import (
     build_watson_distributed_jax_fn,
+    encoding_shape_rule,
     build_bingham_distributed_jax_fn,
     build_watson_sh_jax_fn,
     build_bingham_sh_jax_fn,
@@ -89,24 +91,15 @@ def _g1ball_jax_fn(scheme_jax, params):
 
 def _c1stick_jax_fn(scheme_jax, params):
     mu_cart = unitsphere2cart_1d_jax(params['mu'])
-    E = jgaussian.stick(
-        scheme_jax['bvalues'],
-        scheme_jax['gradient_directions'],
-        mu_cart,
-        params['lambda_par'],
-    )
+    # the b-tensor of the scheme (the declared b g g^T of a linear row): right for a linear, planar or spherical encoding
+    E = jgaussian.stick_btensor(scheme_jax['btensor_declared'], mu_cart, params['lambda_par'])
     return _apply_t2_weighting(E, scheme_jax, params)
 
 
 def _g2zeppelin_jax_fn(scheme_jax, params):
     mu_cart = unitsphere2cart_1d_jax(params['mu'])
-    E = jgaussian.zeppelin(
-        scheme_jax['bvalues'],
-        scheme_jax['gradient_directions'],
-        mu_cart,
-        params['lambda_par'],
-        params['lambda_perp'],
-    )
+    E = jgaussian.zeppelin_btensor(
+        scheme_jax['btensor_declared'], mu_cart, params['lambda_par'], params['lambda_perp'])
     return _apply_t2_weighting(E, scheme_jax, params)
 
 
@@ -270,7 +263,10 @@ def _make_watson_jax_fn(model_obj, acquisition_scheme=None):
     models have JAX RH functions (G1Ball, C1Stick, G2Zeppelin).
     Falls back to numerical hemisphere integration otherwise.
     """
-    if acquisition_scheme is not None and _all_inner_models_have_rh(model_obj):
+    # the rotational-harmonics route reads every shell as a linear encoding: a scheme with another shape takes the
+    # orientation integral over the b-tensor (the inner stick / zeppelin forwards read it)
+    linear = acquisition_scheme is None or is_linear_encoding(acquisition_scheme)
+    if acquisition_scheme is not None and linear and _all_inner_models_have_rh(model_obj):
         _refuse_waveform_in_sh_route(model_obj, acquisition_scheme)
         return build_watson_sh_jax_fn(model_obj, acquisition_scheme)
 
@@ -287,7 +283,8 @@ def _make_watson_jax_fn(model_obj, acquisition_scheme=None):
                 "No JAX implementation for inner model {} inside "
                 "SD1WatsonDistributed.".format(model_type.__name__)
             )
-    return build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict)
+    rule = None if linear else encoding_shape_rule(model_obj, acquisition_scheme)
+    return build_watson_distributed_jax_fn(model_obj, inner_jax_fns_dict, rule)
 
 
 def _make_bingham_jax_fn(model_obj, acquisition_scheme=None):
@@ -296,7 +293,8 @@ def _make_bingham_jax_fn(model_obj, acquisition_scheme=None):
     Uses SH convolution when acquisition_scheme is provided and all inner
     models have JAX RH functions.  Falls back to numerical integration.
     """
-    if acquisition_scheme is not None and _all_inner_models_have_rh(model_obj):
+    linear = acquisition_scheme is None or is_linear_encoding(acquisition_scheme)
+    if acquisition_scheme is not None and linear and _all_inner_models_have_rh(model_obj):
         _refuse_waveform_in_sh_route(model_obj, acquisition_scheme)
         return build_bingham_sh_jax_fn(model_obj, acquisition_scheme)
 
@@ -312,7 +310,8 @@ def _make_bingham_jax_fn(model_obj, acquisition_scheme=None):
                 "No JAX implementation for inner model {} inside "
                 "SD2BinghamDistributed.".format(model_type.__name__)
             )
-    return build_bingham_distributed_jax_fn(model_obj, inner_jax_fns_dict)
+    rule = None if linear else encoding_shape_rule(model_obj, acquisition_scheme)
+    return build_bingham_distributed_jax_fn(model_obj, inner_jax_fns_dict, rule)
 
 
 def _s1dot_jax_fn(scheme_jax, params):
@@ -498,8 +497,12 @@ def _make_dd2poisson_jax_fn(model_obj, acquisition_scheme=None):
         'C3CylinderCallaghanApproximation_1_lambda_par' — m²/s
         'DD2Poisson_1_mean_diameter'                   — mean diameter, metres
     """
-    inner_c3 = next(m for m in model_obj.models
-                    if isinstance(m, C3CylinderCallaghanApproximation))
+    inner_c3 = next((m for m in model_obj.models
+                     if isinstance(m, C3CylinderCallaghanApproximation)), None)
+    if inner_c3 is None:
+        raise NotImplementedError(
+            "_make_dd2poisson_jax_fn: no C3 cylinder found inside DD2PoissonDistributed (the Poisson diameter "
+            "integral has the C3 cylinder only). models={}".format([type(m).__name__ for m in model_obj.models]))
     c3_fn = build_c3cylinder_jax_fn(
         inner_c3.number_of_roots,
         inner_c3.number_of_functions,
@@ -1119,6 +1122,11 @@ def build_mc_forward_fn(model, acquisition_scheme):
         where params_scaled is a 1-D jnp.array in SI units (same layout as
         model.scales_for_optimization * normalized_params).
     """
+    from ..core.modeling_framework import MultiCompartmentSphericalMeanModel
+    if isinstance(model, MultiCompartmentSphericalMeanModel):
+        raise NotImplementedError(
+            "build_mc_forward_fn: {} is a spherical-mean model (it fits the per-shell mean, not the "
+            "per-measurement signal); use build_mc_sm_forward_fn.".format(type(model).__name__))
     # Cylinder models use bessel_jn / Van Gelderen sums that overflow float32.
     # Enable x64 globally when any cylinder model is present so that the JIT
     # function is compiled in float64 mode. Ball/Stick/Zeppelin/CSD models
@@ -1414,6 +1422,13 @@ def _build_dispatch(model, acquisition_scheme=None, *, spherical_mean=False):
     resolve_all, linked_names = _build_chained_resolver(
         model, name_to_start, link_resolvers)
 
+    if acquisition_scheme is not None:
+        require_encoding_shape(
+            model, acquisition_scheme,
+            'solver="jax" forward of the {}model'.format('spherical-mean ' if spherical_mean else ''),
+            spherical_mean=spherical_mean)
+        if not spherical_mean:
+            require_scheme_parameters(model, acquisition_scheme, 'solver="jax" forward of the model')
     dispatch = []
     for model_obj, model_name in zip(model.models, model.model_names):
         # Collect this model's param slices (full MC name → local name → slice)
