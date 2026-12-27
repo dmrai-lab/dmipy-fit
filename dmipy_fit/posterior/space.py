@@ -38,7 +38,7 @@ class ParameterSpace:
 
     def __init__(self, model, priors, sigma_prior=None, sigma_range=None):
         priors = dict(priors or {})
-        free = [n for n in model.parameter_names if model.parameter_optimization_flags.get(n, True)]
+        free = [n for n in model.parameter_names if model.parameter_optimization_flags[n]]
         self.model = model
         offsets, pos = {}, 0
         for n, card in model.parameter_cardinality.items():
