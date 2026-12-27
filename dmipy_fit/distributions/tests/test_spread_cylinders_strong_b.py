@@ -39,6 +39,23 @@ def _reference(distribution, parameters, b, lam, gradient):
     return float(np.sum(density * np.exp(-b * lam * (dirs @ g) ** 2)) / np.sum(density))
 
 
+def _needle_reference(distribution, parameters, b, lam, gradient):
+    """The same integral where ``b lambda`` is so large (above 1e6) that the kernel is a needle on the great circle
+    perpendicular to the gradient: ``sqrt(pi / (b lambda))`` times the density's line integral along that circle (its
+    relative error is of the order ``1 / (b lambda)``)."""
+    dirs, weights = _grid()
+    density = np.asarray(distribution(dirs, **parameters))
+    z = float(np.sum(density * weights)) * 2.0 * np.pi / 440      # the phi nodes of the grid: 440, uniform
+    g = np.asarray(gradient, float) / np.linalg.norm(gradient)
+    e1 = np.cross(g, [0.3, 0.5, 0.8])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(g, e1)
+    phi = (np.arange(20000) + 0.5) * 2.0 * np.pi / 20000
+    circle = np.cos(phi)[:, None] * e1 + np.sin(phi)[:, None] * e2
+    return float(np.sqrt(np.pi / (b * lam)) * np.sum(np.asarray(distribution(circle, **parameters))) / z
+                 * 2.0 * np.pi / 20000)
+
+
 def _evaluate(model, scheme, parameters):
     return model(scheme, **parameters)[1:]
 
@@ -51,15 +68,18 @@ def _no_warning():
 
 
 @pytest.mark.parametrize('beta_fraction', [0.0, 0.5, 1.0])
-@pytest.mark.parametrize('lam', [1.7e-9, 3e-9])
+@pytest.mark.parametrize('lam', [1.7e-9, 3e-9, 1e-7, 0.234])
 def test_a_bingham_stick_at_the_lower_end_of_the_range_is_evaluated_not_refused(beta_fraction, lam):
     """Concentration 31.8 (odi 0.02), b 1 ms/um2: the true truncation error is far below 1e-4 (3e-10 of the density's
-    energy is above order 40), the bound was read off aliased coefficients and refused it."""
+    energy is above order 40), the bound was read off aliased coefficients and refused it. ``lam`` 0.234 m2/s is the
+    value the fit of the spherical-mean model hands over unscaled (b lambda 2.3e8, a needle); the refusal was
+    'harmonic order 40 leaves a truncation bound of 0.000424' there, and from lambda 1e-7 on."""
     scheme = _scheme([1e9], list(GRADIENTS.values()))
     parameters = {BINGHAM + 'mu': [0., 0.], BINGHAM + 'odi': 0.02, BINGHAM + 'beta_fraction': beta_fraction,
                   BINGHAM + 'psi': 0.0, 'C1Stick_1_lambda_par': lam}
     density_parameters = {'mu': [0., 0.], 'odi': 0.02, 'beta_fraction': beta_fraction, 'psi': 0.0}
-    expected = [_reference(distributions.SD2Bingham(), density_parameters, 1e9, lam, g) for g in GRADIENTS.values()]
+    reference = _needle_reference if 1e9 * lam > 1e6 else _reference
+    expected = [reference(distributions.SD2Bingham(), density_parameters, 1e9, lam, g) for g in GRADIENTS.values()]
     for tolerance in (1e-4, 1e-6):        # the default, and a tighter one: the coefficients, not only the bound, are right
         model = SD2BinghamDistributed([cm.C1Stick()])
         model.sh_tolerance = tolerance
@@ -186,3 +206,38 @@ def test_a_short_kernel_whose_bound_is_met_does_not_warn():
     stick = _ShortKernelStick()
     _, caught = _warnings_of(_mixed(stick), scheme, _mixed_parameters(stick, 0.99))
     assert caught == []
+
+
+def test_the_karger_kernel_takes_the_requested_order():
+    """X0GeneralizedKarger used to ignore ``sh_order`` (the shells' own, 32 nodes): it now gives the order asked, the
+    columns it gave before unchanged and the higher ones converged in the nodes."""
+    from dmipy_fit.signal_models.exchange_models import X0GeneralizedKarger
+    model = X0GeneralizedKarger(cm.C1Stick(), gm.G2Zeppelin())
+    scheme = _scheme([1e9, 3e9], [GRADIENTS['across']])
+    parameters = dict(C1Stick_1_lambda_par=1.7e-9, G2Zeppelin_1_lambda_par=1.7e-9, G2Zeppelin_1_lambda_perp=0.6e-9,
+                      f=0.5, kappa=20.0)
+    default = model.rotational_harmonics_representation(scheme, **parameters)
+    asked = model.rotational_harmonics_representation(scheme, sh_order=40, **parameters)
+    more_nodes = model.rotational_harmonics_representation(scheme, sh_order=60, **parameters)[:, :21]
+    assert asked.shape[1] == 21 > default.shape[1]
+    given = default != 0.0              # a shell of a lower order than the largest has zeros above its own
+    np.testing.assert_allclose(asked[:, :default.shape[1]][given], default[given], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(asked, more_nodes, rtol=0, atol=1e-10)
+
+
+def test_a_stored_tissue_response_gives_the_order_asked_as_far_as_it_stores():
+    """The anisotropic response model gives its stored harmonics up to the order asked, and no more than it has: where
+    it has fewer columns than asked, its dispersion's bound is checked against the ones it gives."""
+    from dmipy_fit.data.saved_acquisition_schemes import wu_minn_hcp_acquisition_scheme
+    from dmipy_fit.signal_models.tissue_response_models import estimate_TR2_anisotropic_tissue_response_model
+    hcp = wu_minn_hcp_acquisition_scheme()
+    zeppelin = gm.G2Zeppelin(lambda_par=1.7e-9, lambda_perp=1e-9, mu=[np.pi / 2, np.pi / 2])
+    _, response = estimate_TR2_anisotropic_tissue_response_model(
+        hcp, np.atleast_2d(zeppelin(hcp)), backend='jax')
+    stored = np.asarray(response._rotational_harmonics).shape[1]
+    default = response.rotational_harmonics_representation(hcp)
+    assert stored >= 3
+    np.testing.assert_array_equal(response.rotational_harmonics_representation(hcp, sh_order=4), default[:, :3])
+    beyond = response.rotational_harmonics_representation(hcp, sh_order=2 * stored + 20)
+    assert beyond.shape[1] == stored
+    np.testing.assert_array_equal(beyond[:, :default.shape[1]], default)
