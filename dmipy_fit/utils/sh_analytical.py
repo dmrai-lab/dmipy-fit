@@ -448,7 +448,7 @@ def watson_sh_stable(mu_cart, kappa, l_max=8):
 DENSITY_TOP_ORDER = 160
 
 
-_BINGHAM_CACHE = collections.OrderedDict()     # (k1, k2) -> the coefficients to the highest order asked so far
+_BINGHAM_CACHE: collections.OrderedDict[tuple[float, float], np.ndarray] = collections.OrderedDict()     # (k1, k2) -> the coefficients to the highest order asked so far
 _BINGHAM_CACHE_SIZE = 32
 _BINGHAM_LOCK = threading.Lock()
 

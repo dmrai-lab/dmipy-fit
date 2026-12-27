@@ -96,6 +96,13 @@ def test_a_kernel_beyond_the_resolved_width_is_refused_by_name_with_the_b_it_hol
     rh = model.rotational_harmonics_representation(_scheme(b), lambda_par=3e-9, diameter=4e-6)[0]
     expected = _quad_rh(model, _scheme(b), (0, 2), lambda_par=3e-9, diameter=4e-6)
     np.testing.assert_allclose(rh[[0, 1]], expected, rtol=0, atol=1e-9 * np.abs(expected).max())
+    assert np.all(np.isfinite(rh)) and rh[0] > 0.0
+    assert b * 3e-9 > 700.0          # beyond the width the rule used to resolve
+    # what is still refused, by name: a kernel whose width is not a number (a missing diffusivity is never read as zero)
+    with pytest.raises(ValueError) as excinfo:
+        model.rotational_harmonics_representation(_scheme(b), lambda_par=np.nan, diameter=4e-6)
+    assert 'C2CylinderStejskalTannerApproximation' in str(excinfo.value)
+    assert 'not finite' in str(excinfo.value)
 
 
 B_LAMBDA = (1.0, 100.0, 700.0, 5000.0, 1.5e9)
@@ -106,11 +113,13 @@ class _KernelRow:
     ``scipy.integrate.quad`` asks for): the b-shell's own timing and q, the direction replaced."""
 
     def __init__(self, scheme):
-        self._shell = scheme.unique_dwi_indices[0]
-        self._scheme = scheme
-        row = int(np.flatnonzero(scheme.shell_indices == self._shell)[0])
-        for name in ('bvalues', 'qvalues', 'tau', 'delta', 'Delta'):
-            setattr(self, name, np.atleast_1d(np.asarray(getattr(scheme, name)))[row:row + 1])
+        row = int(np.flatnonzero(scheme.shell_indices == scheme.unique_dwi_indices[0])[0])
+
+        def one(name):
+            return np.atleast_1d(np.asarray(getattr(scheme, name)))[row:row + 1]
+        self.bvalues, self.qvalues, self.tau = one('bvalues'), one('qvalues'), one('tau')
+        self.delta, self.Delta = one('delta'), one('Delta')
+        self.gradient_directions = np.array([[1.0, 0.0, 0.0]])
 
     def at(self, u):
         self.gradient_directions = np.array([[np.sqrt(max(1.0 - u * u, 0.0)), 0.0, u]])
@@ -127,8 +136,8 @@ def _quad_rh(model, scheme, orders, **parameters):
     points = [x for x in (width, 3 * width, 8 * width, 25 * width) if x < 1.0] or None
     out = []
     for order in orders:
-        value, _ = quad(lambda u: float(model(row.at(u), mu=[0., 0.], **parameters)[0]) * eval_legendre(order, u),
-                        0.0, 1.0, points=points, limit=400, epsabs=1e-14, epsrel=1e-12)
+        value, _ = quad(lambda u, order=order: float(model(row.at(u), mu=[0., 0.], **parameters)[0]) *
+                        eval_legendre(order, u), 0.0, 1.0, points=points, limit=400, epsabs=1e-14, epsrel=1e-12)
         out.append(4.0 * np.pi * np.sqrt((2 * order + 1) / (4.0 * np.pi)) * value)
     return np.array(out)
 

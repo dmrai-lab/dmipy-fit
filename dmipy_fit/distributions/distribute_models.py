@@ -525,6 +525,7 @@ class DistributedModel:
     # within ``sh_tolerance`` for every measurement. Other distributions have no such bound here and keep the
     # order 8 their waveform path always used.
     distribution: Any          # set by the concrete distributed model
+    models: list[Any]          # the compartments, set by the concrete distributed model
     l_max = None
     sh_tolerance = DEFAULT_SH_TOLERANCE
     # never below 8, the order the waveform path always used: where it already meets the tolerance the values do not
@@ -907,7 +908,7 @@ class DistributedModel:
                 if fixed is not None:
                     candidates = [int(fixed)] if int(fixed) <= kernel_top else [kernel_top]
                 else:
-                    candidates = range(min(floor[shell], kernel_top), kernel_top + 1, 2)
+                    candidates = list(range(min(floor[shell], kernel_top), kernel_top + 1, 2))
                 for L in candidates:
                     if bound[L // 2] <= tol:
                         orders[shell] = max(orders[shell], L)

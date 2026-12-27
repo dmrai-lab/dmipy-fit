@@ -72,6 +72,11 @@ def zonal_harmonics_by_quadrature(evaluate, acquisition_scheme, owner, sh_order=
         order = max(int(acquisition_scheme.shell_sh_orders[s]) for s in shells)
     else:
         order = int(sh_order)
+    if not np.isfinite(b_max * lam) or (axial_diffusivity is not None and not np.isfinite(axial_diffusivity)):
+        raise ValueError(
+            "{}: the width of the kernel is not finite (b = {:g} s/m^2, lambda = {:g} m^2/s, axial lambda = {}): a "
+            "missing or non-physical diffusivity is refused by name, not read as zero".format(
+                owner, b_max, lam, axial_diffusivity))
     if axial_diffusivity is not None and axial_diffusivity > 0:
         u_cut = _axial_cut(b_max * float(axial_diffusivity))
         b_lambda = min(b_max * lam, RH_AXIAL_CUT ** 2 / u_cut ** 2)
@@ -112,12 +117,16 @@ class AnisotropicSignalModelProperties:
     def __call__(self):
         raise NotImplementedError()
 
+    # True where the model's signal is exp(-b lambda_par u^2) times factors of modulus at most one (see the top of this
+    # module): the model then declares its ``lambda_par`` as the axial diffusivity of its kernel
+    _axial_factor_in_lambda_par = False
+
     def _axial_diffusivity(self, kwargs):
-        """The ``lambda_ax`` with ``|E(u)| <= exp(-b lambda_ax u^2)`` for the kernel of this model along its axis (see the
-        top of this module), or ``None`` where the model does not carry that factor: then its kernel is integrated on the
-        whole interval. A model says it has the factor only where its signal is a free (Gaussian) axial attenuation
-        times factors of modulus at most one."""
-        return None
+        """The ``lambda_ax`` with ``|E(u)| <= exp(-b lambda_ax u^2)`` for the kernel of this model along its axis, or
+        ``None`` where the model does not carry that factor: then its kernel is integrated on the whole interval. A
+        model says it has the factor only where its signal is a free (Gaussian) axial attenuation times factors of
+        modulus at most one."""
+        return self._axial_diffusivity_of_parameter(kwargs) if self._axial_factor_in_lambda_par else None
 
     def _axial_diffusivity_of_parameter(self, kwargs):
         """``lambda_par`` of the call (else the model's own) for a model whose axial attenuation is ``exp(-b lambda_par

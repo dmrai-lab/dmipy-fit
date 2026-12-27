@@ -92,14 +92,20 @@ def test_a_kernel_the_ceiling_cannot_carry_is_refused_by_name_with_the_b_it_hold
     assert 'SD1WatsonDistributed' in message and "'C1Stick_1_'" in message
     assert 'sh_tolerance=0.0001' in message and 'b = 1.5e+11' in message and 'harmonic order 48' in message
     assert np.all(np.isfinite(E)) and np.all((E >= 0.0) & (E <= 1.0))
+    # what is still refused, at construction and by name: a tolerance below what the bound can resolve
+    with pytest.raises(ValueError, match='below'):
+        SD1WatsonDistributed([cm.C1Stick()], sh_tolerance=1e-9)
 
 
 def test_a_fixed_l_max_that_cannot_meet_the_tolerance_is_refused():
     """The order the user chose is taken and warned about (once), never an exception."""
     scheme = _scheme([60e9], [GRADIENTS['across']])
     model = SD1WatsonDistributed([cm.C1Stick()], l_max=8)
-    with pytest.warns(UserWarning, match='harmonic order 8 leaves a truncation bound of'):
+    with pytest.warns(UserWarning, match='harmonic order 8 leaves a truncation bound of') as record:
         model(scheme, SD1Watson_1_mu=[0., 0.], SD1Watson_1_odi=0.02, C1Stick_1_lambda_par=1.7e-9)
+    assert len(record) == 1 and 'l_max=8 was chosen' in str(record[0].message)
+    with pytest.raises(ValueError, match='even'):          # an odd l_max is refused at construction
+        SD1WatsonDistributed([cm.C1Stick()], l_max=7)
 
 
 def test_the_order_is_the_shells_own_where_the_bound_allows_it():

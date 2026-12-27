@@ -111,6 +111,8 @@ def test_l_max_8_is_refused_at_kappa_16():
     left (an order the user chose is never an exception from inside an evaluation)."""
     with pytest.warns(UserWarning, match=r"l_max=8 was chosen; harmonic order 8 leaves a truncation bound of"):
         _dispersed(CASES[1], l_max=8)
+    with pytest.raises(ValueError, match="even"):          # what is still refused, at construction
+        SD1WatsonDistributed([C4()], l_max=7)
 
 
 def test_explicit_l_max_that_meets_the_tolerance_is_accepted(oracles):
@@ -136,6 +138,8 @@ def test_unreachable_tolerance_is_refused_not_truncated():
     with pytest.warns(UserWarning, match="no order up to 8 meets it; harmonic order 8 leaves a truncation bound of"):
         E = model(_scheme([[1.0, 0.0, 0.0]], *CASES[1]), **kw)
     assert np.all(np.isfinite(E))
+    with pytest.raises(ValueError, match="below"):         # what is still refused, at construction
+        SD1WatsonDistributed([C4()], sh_tolerance=MIN_TRUNCATION_TOLERANCE / 10)
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -255,6 +259,8 @@ def test_explicit_order_is_refused_if_any_row_fails_it(monkeypatch):
     assert per_row.min() <= 8 < per_row.max()             # the rest row meets order 8, the others do not
     with pytest.warns(UserWarning, match=r"l_max=8 was chosen; harmonic order 8 leaves a truncation bound of"):
         model(scheme, **_kw(model, KAPPA))
+    with pytest.raises(ValueError, match="even"):          # what is still refused, at construction
+        SD1WatsonDistributed([C4()], l_max=7)
 
 
 # ----------------------------------------------------------------------------------------------------------

@@ -182,9 +182,7 @@ class G2Zeppelin(GaussianKernelLM, ModelProperties, AnisotropicSignalModelProper
         # the b-tensor form is exact for a pulsed gradient (rank-1 B = b n n^T) and for tensor-valued encodings
         return gaussian.zeppelin_btensor(acquisition_scheme.btensor(), mu_cart, lambda_par, lambda_perp)
 
-    def _axial_diffusivity(self, kwargs):
-        """E = exp(-b (lambda_par u^2 + lambda_perp (1 - u^2))) <= exp(-b lambda_par u^2), lambda_perp >= 0."""
-        return self._axial_diffusivity_of_parameter(kwargs)
+    _axial_factor_in_lambda_par = True      # E = exp(-b (lambda_par u^2 + lambda_perp (1 - u^2))) <= exp(-b lambda_par u^2), lambda_perp >= 0
 
     def rotational_harmonics_representation(self, acquisition_scheme, **kwargs):
         r"""Analytical RH coefficients for the Zeppelin kernel.
@@ -402,9 +400,7 @@ class G3TemporalZeppelin(ModelProperties, AnisotropicSignalModelProperties):
             bvals, lambda_par, lambda_perp)
         return E_mean
 
-    def _axial_diffusivity(self, kwargs):
-        """as the zeppelin, with lambda_perp(delta, Delta) >= 0."""
-        return self._axial_diffusivity_of_parameter(kwargs)
+    _axial_factor_in_lambda_par = True      # as the zeppelin, with lambda_perp(delta, Delta) >= 0
 
     def rotational_harmonics_representation(self, acquisition_scheme, **kwargs):
         r"""Analytical RH coefficients for the TemporalZeppelin kernel.
