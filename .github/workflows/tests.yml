@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
 
 env:
-  # Test the reader and simulator release candidates together with dmipy-analytic v3.1.0.
+  # Test the reader and simulator release candidates together with dmipy-analytic's main.
   DMIPY_SIM_REF: 33e6c3020c13d96da91cafa59dfb1f5ebc889f1e        # dmipy-sim main, the next release
   DMIPY_REPLAY_REF: 6fc37e41a06d57d24758605bd526b7f8d53d17ab     # dmipy-replay main, the next release
-  DMIPY_ANALYTIC_REF: 38120713501708f7f59a26916a2311123d5798b1   # v3.1.0
+  DMIPY_ANALYTIC_REF: e688e5ce75834803a66a2e3d4d9d3a01e0d43a6b   # dmipy-analytic main: the steps of a waveform are held in the Gaussian phase
 
 jobs:
   parity:

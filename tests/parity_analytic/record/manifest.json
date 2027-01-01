@@ -745,7 +745,7 @@
     "bitwise": true
    },
    "numpy/C5/ogse/A": {
-    "sha256": "26b0156e9a0455918d0e9a9edb81f82d2ec58cdc019168aedf5005e38a390ff0",
+    "sha256": "26c44286b7e8a10b8d3ca9510b7d913244d041bb560b9f20d7285adad415149f",
     "shape": [
      8
     ],
@@ -753,7 +753,7 @@
     "bitwise": true
    },
    "numpy/C5/ogse/B": {
-    "sha256": "90eece394aa57a2ab888175374b4ab4f9c6d3fa13d7f26f026b1e0695310b2e4",
+    "sha256": "7131ac9b277b0aff889029a2897d2cb5b73599b9951ead45bafaa0fad3ccb5af",
     "shape": [
      8
     ],
@@ -761,7 +761,7 @@
     "bitwise": true
    },
    "numpy/C5/ogse/C": {
-    "sha256": "6e09a59e0c03292f6b8908762292570cad169ee7fd6bbb10d45bc00ccf953cbe",
+    "sha256": "ed2d1e66f2484c5d079938872d127cab4865a4f7dc8aae5abb8e7b6cdb8d05c3",
     "shape": [
      8
     ],
@@ -1431,7 +1431,7 @@
     "bitwise": true
    },
    "numpy/P5/ogse/A": {
-    "sha256": "7e3587010b881a2074c134e38b66b78cbb35604c703ce76529838a31be377ee7",
+    "sha256": "392119d944b2cb60aa6ee7a0015ec8966fe87d02a1d3cadbdc5a6f80e6f93d1d",
     "shape": [
      8
     ],
@@ -1439,7 +1439,7 @@
     "bitwise": true
    },
    "numpy/P5/ogse/B": {
-    "sha256": "102833329aac0867562610ee873d777e6a79c5be53fb6c18f70c808ae6f2aa92",
+    "sha256": "82997135a501d94746aa5ecf8f491cb47550507451ab7860e497cccf3488509c",
     "shape": [
      8
     ],
@@ -1447,7 +1447,7 @@
     "bitwise": true
    },
    "numpy/P5/ogse/C": {
-    "sha256": "6243e5be9dc3069c2bf2b5077da7dcfb2470c80171ab35428272dae183b54a2a",
+    "sha256": "799c3f43669e94ee6785cd0baeb65c900b5bcaeab6802e788b6db37bab3f355e",
     "shape": [
      8
     ],
@@ -1663,7 +1663,7 @@
     "bitwise": true
    },
    "numpy/S4/mixed/A": {
-    "sha256": "f3075979df690d8e5f1c2f0939595a970f5d89764679db29522fda8d076cfe7e",
+    "sha256": "245a3634065e6392d51ee524ca68bce42080830e03f87b4aa2611ad46130f835",
     "shape": [
      40
     ],
@@ -1671,7 +1671,7 @@
     "bitwise": true
    },
    "numpy/S4/mixed/B": {
-    "sha256": "06f2530aad7ca1b65d411ff7055f9c30d99543db77136e6e468975e87b25edbe",
+    "sha256": "12e0348e469cef66674e608883a6574ecdd2b3be762ebb29d0b70a55fbb5ffeb",
     "shape": [
      40
     ],
@@ -1679,7 +1679,7 @@
     "bitwise": true
    },
    "numpy/S4/mixed/C": {
-    "sha256": "07bd95e8bea976b01afad78a96b6972cbed9db0728728b95c9ec6a93b139f5cc",
+    "sha256": "8a6cf936d7bf523e82ebbf14eb1bfba7f25cb8319b1944d7220bb419dd2f8f6a",
     "shape": [
      40
     ],
@@ -1687,7 +1687,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse/A": {
-    "sha256": "62674d30950519ae620b1c67686b523d690cf3fd97ac0c82252235a387ce98d6",
+    "sha256": "2c6c73305f7cf66a40d6e390603cd99818e2f19c3a94de0b789924ebac7c702b",
     "shape": [
      8
     ],
@@ -1695,7 +1695,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse/B": {
-    "sha256": "bb599fefd3ea123ed929d0bbc090262a280d3da1c2a494d3ea58007c6bab2e54",
+    "sha256": "b5b2ef92ae8a829ef16322ac40d77273256ce6141b211f7ff6c248e679e2d11e",
     "shape": [
      8
     ],
@@ -1703,7 +1703,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse/C": {
-    "sha256": "533c1f7a8bfad8c388f87ef849166ef601d1b83172e2cd8ea3018b7767bfdefe",
+    "sha256": "84043629382c46d4f892a6225dfbdb3ffac06622bc5a51ec094b4d01759490bf",
     "shape": [
      8
     ],
@@ -1711,7 +1711,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse_trap/A": {
-    "sha256": "725da86dec373c1739bae31b1c5d7d1b32f4d96b64563a585424a3bdbc9457c0",
+    "sha256": "90fb20324f3b005ba776eedd0f772d510e7ac48322e64443247f91a15fe3f3c7",
     "shape": [
      8
     ],
@@ -1719,7 +1719,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse_trap/B": {
-    "sha256": "eea8fbda0e44efe7f9dac053c2df85ad49712a8f179ba419ea720a41288b037c",
+    "sha256": "cab9614a8e5349d495d77ca636cf943d9136f10a27b006e768c503a22dfbe7fe",
     "shape": [
      8
     ],
@@ -1727,7 +1727,7 @@
     "bitwise": true
    },
    "numpy/S4/ogse_trap/C": {
-    "sha256": "df593436c10f8811bdc11c819b61bf04ee350fb8c3e8a6445acc34d4df6f3100",
+    "sha256": "e59d8ef85403d4a23eb2fe460b6c120118597c968499ec1366db45a5b58b2d08",
     "shape": [
      8
     ],
@@ -1783,7 +1783,7 @@
     "bitwise": true
    },
    "numpy/S4/pte/A": {
-    "sha256": "bc08242755dd2341924401feefbf2e098f8eeeb765cb4ab8175483ef7789a406",
+    "sha256": "92e4e2293b9a891346d19687f243044b083052d39c61191490ad5afc7a131f81",
     "shape": [
      4
     ],
@@ -1791,7 +1791,7 @@
     "bitwise": true
    },
    "numpy/S4/pte/B": {
-    "sha256": "8b0124204fb853353d85d05e2d8fbc1384019ab099fed71f9b8bddaa338b2315",
+    "sha256": "fc38295248a1273f6bc1f320c99bc1293b089dc269529216219868c84e4dbdcc",
     "shape": [
      4
     ],
@@ -1799,7 +1799,7 @@
     "bitwise": true
    },
    "numpy/S4/pte/C": {
-    "sha256": "f767b3b57e08c13ace619bb3d91bc4d19181af2c9417d01dd1b0ffce5ea26b1f",
+    "sha256": "829bbf539cb50380b4df3cf486114a12f12231900afd191a94243e921b204c2c",
     "shape": [
      4
     ],
@@ -1807,7 +1807,7 @@
     "bitwise": true
    },
    "numpy/S4/ste/A": {
-    "sha256": "6c312ab8546e72562b33f84596b4454d410540abcf0bd0eddfa73182ceecfc88",
+    "sha256": "4d792d07a08a38ef242c1fa6768b96fd2cb813a6ece7ef70d6b3e207cd6f5544",
     "shape": [
      4
     ],
@@ -1815,7 +1815,7 @@
     "bitwise": true
    },
    "numpy/S4/ste/B": {
-    "sha256": "9154e27d6729cbf2380af508997a71dd97cc3410dbb0bed6b73f168914b4282b",
+    "sha256": "08248326fa51f8115d9a55e9e9b9b023e969e83a690b993594c7e6c22664d72b",
     "shape": [
      4
     ],
@@ -1823,7 +1823,7 @@
     "bitwise": true
    },
    "numpy/S4/ste/C": {
-    "sha256": "87b8282b675909d033d6781ccc10fb6688933f8bc7de75a5ef12be3f71493c67",
+    "sha256": "4105cb7b35818c2dec0c82a00cf453559f3abc93de725d6904dd267ae75403fb",
     "shape": [
      4
     ],
@@ -1863,7 +1863,7 @@
     "bitwise": true
    },
    "numpy/S5/ogse/A": {
-    "sha256": "ea45fb1dfb734d17d401d929b8b2686cdccf3dd1545b2dc0f26d8644605d105a",
+    "sha256": "960878249703b05d0d386000c0b2ff4d0c115e5b1a8d51d229af1d25af4a577a",
     "shape": [
      8
     ],
@@ -1871,7 +1871,7 @@
     "bitwise": true
    },
    "numpy/S5/ogse/B": {
-    "sha256": "8c1d385a93648095bd79844e53cff6c0fbaab96b8581bfafcbc294c08bf15f05",
+    "sha256": "1524b01c892d46e3b20a74c3d92eb6fdd87e3f39d439e9ac5dbe89a20dca18bf",
     "shape": [
      8
     ],
@@ -1879,7 +1879,7 @@
     "bitwise": true
    },
    "numpy/S5/ogse/C": {
-    "sha256": "1b2ef49f68cf7dc09e5b22166c039809bfb08089612e6f8d7cf4f8a945a38556",
+    "sha256": "416f236ebed8f02130b95449e3316073e3655351b08130ab86fc85065727dc67",
     "shape": [
      8
     ],
@@ -2353,7 +2353,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.impulsed/mixed": {
-    "sha256": "a6942b2bcdf2d346148b8610dbd4e8cd69d186d3fb4c78ca8a4bad3c1d7ce943",
+    "sha256": "91683390e136c51732522ef6cc1d97f8e6bd40e6d62c25369150fceffd4a553f",
     "shape": [
      40
     ],
@@ -2361,7 +2361,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.impulsed/ogse": {
-    "sha256": "bf8b58ff191ec62803f104f85295c2740d2b5f5fd2365fc84dd0f0ce53543b84",
+    "sha256": "220971177678e76134fe2f3dab7b44df01c7e46914c8f24c32a1f42dde6d516a",
     "shape": [
      8
     ],
@@ -2473,7 +2473,7 @@
     "bitwise": true
    },
    "numpy/composite/ref.verdict/ogse": {
-    "sha256": "0b3ad87bcf9e87a6e59939a95fadc50f41b0d39fb52889aff1d4e40171416ac1",
+    "sha256": "147c31517c6203b0d6704624663ae08b77f0ff01cb85af916428c74fc40dd18a",
     "shape": [
      8
     ],
@@ -2641,7 +2641,7 @@
     "bitwise": true
    },
    "numpy/composite/single.s4/ogse": {
-    "sha256": "4e7e1e3c712cd6cc485dfa3de680edf76f3c28b940966d915d658676aa6226b6",
+    "sha256": "5a88ab984c932cef3c14cb6eb513d16d7ecc01679ad5d9befd35f5b04da3f545",
     "shape": [
      8
     ],
@@ -2657,7 +2657,7 @@
     "bitwise": true
    },
    "numpy/composite/single.s4/ste": {
-    "sha256": "238737af700ba3b0ab55f76a06a56ab95c38f9b79b188885b178e1f2b5b7be66",
+    "sha256": "a9f1a5c34ee2152b5eff54203a65e971fc108374b463187e5af9ad58c673cb98",
     "shape": [
      4
     ],
@@ -2699,7 +2699,7 @@
     "bitwise": true
    },
    "numpy/cylinder.watson_odf_lm": {
-    "sha256": "ac2e58549baee39d5fb30492220f62de1724e2179514e861535cfac7025aed83",
+    "sha256": "9fafeea09e89cea66f1085b0ecd2308faf26f4947b3113e38bc66fbd51446170",
     "shape": [
      135
     ],
@@ -2787,7 +2787,7 @@
     "bitwise": true
    },
    "numpy/distributions.SD1Watson.sh": {
-    "sha256": "a3f180e296c6eb93f67992ae1eab816aafa3b13a3d0db5d4ea911ce647ad2a0b",
+    "sha256": "9c16e5c2ced675a89532eb0de6604270853ff518b4b584d2c2198b79144894b6",
     "shape": [
      208
     ],
@@ -3202,7 +3202,7 @@
     "bitwise": true
    },
    "jax_f32/forward/karger.sphere_ball/pgse2": {
-    "sha256": "fa3dbaf3a61a97d8b128c8efae08b0653c227cb25d55f1aa26c7ef8181e7e361",
+    "sha256": "8be2515533d250ee6c6353021b17935b93a95c505f58c4acbb8c7990d5e5db31",
     "shape": [
      32
     ],
@@ -3298,7 +3298,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.exchange_impulsed/pgse2": {
-    "sha256": "fa538366cb04af9abe5ff160895f0d4804a1aab295ac6afeb6d5327826d9517c",
+    "sha256": "b164117f1d74d4908dc99e9c7883e669184a756990220f796afe243f33016d28",
     "shape": [
      32
     ],
@@ -3322,7 +3322,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.impulsed/mixed": {
-    "sha256": "68b23586f10316c89078d5672dfcdf1200178b7d29a1da52430a64c341ccf3b6",
+    "sha256": "28402b15f006d8a569c032d012860cc43c6238c6701e5636d39a5b1bbb5bbdbd",
     "shape": [
      40
     ],
@@ -3330,7 +3330,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.impulsed/ogse": {
-    "sha256": "22730e83c6411091e7aa6dad1a0e75c7c9bb1db06ec3a676e850d4c99538e015",
+    "sha256": "5ba97215bd661a4fa11873d2338d878f49561683d463a2be560da8d4008e1cb3",
     "shape": [
      8
     ],
@@ -3418,7 +3418,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.verdict/ogse": {
-    "sha256": "d1aea31e947881298b2a2dd66d5704f54b65bead4d3791a16b5540a0d5f6dead",
+    "sha256": "bf09230402de96398e609b64d756f13550af834bccb4ed8cb648649cf1980f90",
     "shape": [
      8
     ],
@@ -3426,7 +3426,7 @@
     "bitwise": true
    },
    "jax_f32/forward/ref.verdict/pgse2": {
-    "sha256": "7fd02586c60cb4d4253e853c713ebb620d01543278182da822a1ef85098e168c",
+    "sha256": "753a2bda6a73728bb98fbb75c127dd888b55efa82c1732fedc989b510e771727",
     "shape": [
      32
     ],
@@ -3530,7 +3530,7 @@
     "bitwise": true
    },
    "jax_f32/forward/single.s4/ogse": {
-    "sha256": "0e3fb1164362413e40708f43e20339d9f7eeb46605c771eb524814d89f31f7e1",
+    "sha256": "e79ffe995252677278ff0594d11988f099db6125a0c613fd622df16cddec8381",
     "shape": [
      8
     ],
@@ -3538,7 +3538,7 @@
     "bitwise": true
    },
    "jax_f32/forward/single.s4/pgse2": {
-    "sha256": "0c03b48c0db208eafd488917d87200891e9ca5c070d73a9815114417ac80288e",
+    "sha256": "66af33ec46ea24a1f4c01c4c87c046d6ca5ece7873f85e01726abe319f21ab28",
     "shape": [
      32
     ],
@@ -3546,7 +3546,7 @@
     "bitwise": true
    },
    "jax_f32/forward/single.s4/ste": {
-    "sha256": "cb56d0268f9b5702f4896a968a2bc05150c4482a781d7225686b11ca84ae1eb5",
+    "sha256": "8ec6050e99b4f971e6c7b81e50412d29fc0b84bcb2ae4d9bab3bb57bc6170e40",
     "shape": [
      4
     ],
@@ -3900,7 +3900,7 @@
     "bitwise": true
    },
    "jax_f64/C5/ogse/A": {
-    "sha256": "52022d0fb1c60a1bee505ee35af4462b5f34cf96852aec4473e7d2b6267627f6",
+    "sha256": "1b708db0fca9dcbf55d56899901cbf1428d8f101df04c5801675d9ae35620563",
     "shape": [
      8
     ],
@@ -3911,7 +3911,7 @@
     "ops": 36000
    },
    "jax_f64/C5/ogse/B": {
-    "sha256": "bbe8436c188e64c76f557c68ce0224aa4be811d694ad52c008042d6bb75df6ff",
+    "sha256": "d7b984451d2c126e31da893e835d4103f587de57117b2467681ce99a0359913b",
     "shape": [
      8
     ],
@@ -3922,7 +3922,7 @@
     "ops": 36000
    },
    "jax_f64/C5/ogse/C": {
-    "sha256": "fa4326354f5ce461e56e2b58b5a58ccc3c598fe37e01c79655818a1ab847ace6",
+    "sha256": "e87eff7e3de98758f0e87c22de2f6c0180cda56e8025edf1cce06ee1fb527724",
     "shape": [
      8
     ],
@@ -3933,7 +3933,7 @@
     "ops": 36000
    },
    "jax_f64/C5/pgse/A": {
-    "sha256": "bef1f2a6cf172f42aa418d67a046bc70af41ccea9a85ca17a7e70d1374b485ab",
+    "sha256": "1d3e5325f7fdf36cd6b022d180da96e6726bdbb4f948681f2364321667301311",
     "shape": [
      32
     ],
@@ -3944,7 +3944,7 @@
     "ops": 36000
    },
    "jax_f64/C5/pgse/B": {
-    "sha256": "556f79667f6ecc2c41279d44f7d63819e10d4e92cd8330dcaee95089e18a55e9",
+    "sha256": "7ba846604c995620f4ec6d56317c2582b2a722a4c0a536d0a971082f25890a3e",
     "shape": [
      32
     ],
@@ -3955,7 +3955,7 @@
     "ops": 36000
    },
    "jax_f64/C5/pgse/C": {
-    "sha256": "f0a5a2122ea8f478830977e6f24e5fdaf1d858b2c51e7eb74d646e024f5bd35e",
+    "sha256": "4e5f29ca23e77b6f0ea58c5fdc7e6a6ac09b8d8f79e620c704805fb47bb31230",
     "shape": [
      32
     ],
@@ -4046,7 +4046,7 @@
     "bitwise": true
    },
    "jax_f64/P5/ogse/A": {
-    "sha256": "56d82810c162305eef806ea638af63874ab047233b119eededf3e98cfe5b40e4",
+    "sha256": "9a2a549ca582d74a98ae1ab3ec99020998340df02d05d069cbbf796b9ff8bae1",
     "shape": [
      8
     ],
@@ -4057,7 +4057,7 @@
     "ops": 52000
    },
    "jax_f64/P5/ogse/B": {
-    "sha256": "b220b169be2949e52840a90e595753b15a934e1e907cda7057ddb0aaef3bcb6c",
+    "sha256": "76b4bd3b15516655c1ae3a3303d3585532b9b3eb2b8ad1b5791dacda6026da78",
     "shape": [
      8
     ],
@@ -4068,7 +4068,7 @@
     "ops": 52000
    },
    "jax_f64/P5/ogse/C": {
-    "sha256": "fe486bf394776471a813b93d72ca8226e4a601b70ae2abe0b49846da8c64d51c",
+    "sha256": "3943b8595c74fa19eb60d37ea761dfe4044ebb67b8a1916f9141a843b44e5f6d",
     "shape": [
      8
     ],
@@ -4079,7 +4079,7 @@
     "ops": 52000
    },
    "jax_f64/P5/pgse/A": {
-    "sha256": "62fc5aae3bf6d25303ff269ef5bd496c2bbf2b60a72994f62b6c5c46e67f33b5",
+    "sha256": "93b787bb74933bff594c0d56229b04bde7f0739c60ce745ebc4df129f75ed44a",
     "shape": [
      32
     ],
@@ -4090,7 +4090,7 @@
     "ops": 52000
    },
    "jax_f64/P5/pgse/B": {
-    "sha256": "65ecc753ce9ef7d9833d66ccf5dba785a73ae152cb079ede3739ab55457a7918",
+    "sha256": "25926526a5953eedca3359c128ef496410bcc775b456f6a4a2d2892d3012b44c",
     "shape": [
      32
     ],
@@ -4101,7 +4101,7 @@
     "ops": 52000
    },
    "jax_f64/P5/pgse/C": {
-    "sha256": "d1406e93efb0dc922c0f576b33fe77d643ca519f47c9320075c08ea9587044ec",
+    "sha256": "3b4417ca64e1d6c86c1c987a9ac226673a17ab7e4f74b5a9d7e19b3737ea7191",
     "shape": [
      32
     ],
@@ -4160,7 +4160,7 @@
     "bitwise": true
    },
    "jax_f64/S5/ogse/A": {
-    "sha256": "458ebb1ce1012a4a44846838574dfe9795d5fdcd01a52fe7210a20732bb51140",
+    "sha256": "abc0f4d3b1e6bea680b66e2c90f69315ffb03d9209f6cbadf9d2a93fc77d2176",
     "shape": [
      8
     ],
@@ -4171,7 +4171,7 @@
     "ops": 36000
    },
    "jax_f64/S5/ogse/B": {
-    "sha256": "7f9410fcb7febb01dd34d868c207550aa83f176dd321d380ca70d4a48cab8adf",
+    "sha256": "756d6c2b5a6cfa356a665063f8b120765c308175df0e6874a39883ac2159147c",
     "shape": [
      8
     ],
@@ -4182,7 +4182,7 @@
     "ops": 36000
    },
    "jax_f64/S5/ogse/C": {
-    "sha256": "3a1b7fec1073347d8fe08946a0d565ec89656410089d9045f5e904b73b38f96d",
+    "sha256": "6a2612aef457be27436720cff37644c1cfa4d72d502785e0e30da622ba92cddc",
     "shape": [
      8
     ],
@@ -4193,7 +4193,7 @@
     "ops": 36000
    },
    "jax_f64/S5/pgse/A": {
-    "sha256": "46ea11d53b8657f152b2139a3397ec3117c7ea467eb0befc7890cdc64f46765f",
+    "sha256": "be7fbb826db22597a57dd434f739b4ddb0be370cf62cd92b2ee9e3ab8ba8e923",
     "shape": [
      32
     ],
@@ -4204,7 +4204,7 @@
     "ops": 36000
    },
    "jax_f64/S5/pgse/B": {
-    "sha256": "02ebbb9f3fb601b74a8ef03e29f73fc69e36fe075d36f6e732ade458f0166eef",
+    "sha256": "fe47a1d3c29851f98f518eefec524eda9ea090ca1f0e170cc7e83b080b05074d",
     "shape": [
      32
     ],
@@ -4215,7 +4215,7 @@
     "ops": 36000
    },
    "jax_f64/S5/pgse/C": {
-    "sha256": "642352055fe35338a0ad112c1d140306d79ff66d41dc4ead47de92640b2ceebc",
+    "sha256": "136875693efdf8a2b93079fa163135d6260f5816f42dd327d16ed4391ed0b17c",
     "shape": [
      32
     ],
@@ -4418,7 +4418,7 @@
     "bitwise": true
    },
    "jax_f64/forward/karger.sphere_ball/pgse2": {
-    "sha256": "46a8994795788486c858e18e3f973701a04db57e82363548636a2af84e9f225e",
+    "sha256": "07a390c1519cb08dc7d351eaf8664cae2b20b7d9a0653bec9d919461476169f9",
     "shape": [
      32
     ],
@@ -4554,7 +4554,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.exchange_impulsed/pgse2": {
-    "sha256": "987103f5bf869919b136c334432bc334609c7433af0eed444951bda98fe69f16",
+    "sha256": "5dd0c320d6879375140f2ef5233e45c2c01e384371cdb7fdf7b0be3b7fc8c634",
     "shape": [
      32
     ],
@@ -4578,7 +4578,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.impulsed/mixed": {
-    "sha256": "0e570cd43406764bd045b4b74ce6c4948877e18ae1787bf0752ea9715d8fdaa7",
+    "sha256": "6a79e7a04bdd9e073d63c53ebf57bb3b4895daf48936eb09f1fa31c4a9777bf5",
     "shape": [
      40
     ],
@@ -4586,7 +4586,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.impulsed/ogse": {
-    "sha256": "48db995456193337443ddc17983e4e660e2df15d730b9fa5cb9477811362803d",
+    "sha256": "8cea6ef15bcc3213b4b5cdb39fa088bc257e7ecd6aa264e8d64311dd4c35e098",
     "shape": [
      8
     ],
@@ -4674,7 +4674,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.verdict/ogse": {
-    "sha256": "40cc0d10a97c9d2abb804e5d6ed67ca19b12d1e9c2fd3c07e48533b963b063c8",
+    "sha256": "39c4140620ffaa1fa7ffca6e1ca21a2f316ca3715fce94855428873efa50fec9",
     "shape": [
      8
     ],
@@ -4682,7 +4682,7 @@
     "bitwise": true
    },
    "jax_f64/forward/ref.verdict/pgse2": {
-    "sha256": "3287696dff4afffddae0624008ec9390040f34a3af91847e5743eaab1ed5f98a",
+    "sha256": "9ca5eb5626066859e0223105233acc3160cdbc4de3af5cac8c26badfb65e2bcc",
     "shape": [
      32
     ],
@@ -4834,7 +4834,7 @@
     "bitwise": true
    },
    "jax_f64/forward/single.s4/ogse": {
-    "sha256": "1296ad021d6909099efdfb675d4233a19f9f776c1799656bd0ef070947fd7fc6",
+    "sha256": "8c347b1f7bfce1894a762e70a90dab3b735e111772b82ea32688725d0c057957",
     "shape": [
      8
     ],
@@ -4842,7 +4842,7 @@
     "bitwise": true
    },
    "jax_f64/forward/single.s4/pgse2": {
-    "sha256": "859ca4b2e936c1387600d4be131502126470416cb36dbc841f8e9a6ba4f48d80",
+    "sha256": "ec4afbbc1f43540806c06f81221a1c35b18fc7c8a466e17183855f4f5a339c1c",
     "shape": [
      32
     ],
@@ -4850,7 +4850,7 @@
     "bitwise": true
    },
    "jax_f64/forward/single.s4/ste": {
-    "sha256": "a0591d770be7f866cc77e2903296f43e9c4834943eb7e74aba434a3e72a14680",
+    "sha256": "cde2b91e8eae836cb7db8eca228eae4ba03de4bdae3bf4c3268721d405f22c70",
     "shape": [
      4
     ],
@@ -5495,6 +5495,94 @@
      "jax_f64/forward/ref.verdict/pgse2",
      "jax_f64/forward/ref.zeppelin/pgse",
      "jax_f64/forward/ref.zeppelin/ste"
+    ]
+   }
+  },
+  {
+   "environment": {
+    "python": "3.12.16",
+    "machine": "x86_64",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "jax": "0.12.0.1",
+    "jaxlib": "0.12.0.1",
+    "dmipy-sim": "3.0.2@33e6c3020c13d96da91cafa59dfb1f5ebc889f1e",
+    "dmipy-replay": "0.3.5@6fc37e41a06d57d24758605bd526b7f8d53d17ab",
+    "dmipy-analytic": "3.1.0@e688e5ce75834803a66a2e3d4d9d3a01e0d43a6b"
+   },
+   "keys": {
+    "numpy": [
+     "numpy/C5/ogse/A",
+     "numpy/C5/ogse/B",
+     "numpy/C5/ogse/C",
+     "numpy/P5/ogse/A",
+     "numpy/P5/ogse/B",
+     "numpy/P5/ogse/C",
+     "numpy/S4/mixed/A",
+     "numpy/S4/mixed/B",
+     "numpy/S4/mixed/C",
+     "numpy/S4/ogse/A",
+     "numpy/S4/ogse/B",
+     "numpy/S4/ogse/C",
+     "numpy/S4/ogse_trap/A",
+     "numpy/S4/ogse_trap/B",
+     "numpy/S4/ogse_trap/C",
+     "numpy/S4/pte/A",
+     "numpy/S4/pte/B",
+     "numpy/S4/pte/C",
+     "numpy/S4/ste/A",
+     "numpy/S4/ste/B",
+     "numpy/S4/ste/C",
+     "numpy/S5/ogse/A",
+     "numpy/S5/ogse/B",
+     "numpy/S5/ogse/C",
+     "numpy/composite/ref.impulsed/mixed",
+     "numpy/composite/ref.impulsed/ogse",
+     "numpy/composite/ref.verdict/ogse",
+     "numpy/composite/single.s4/ogse",
+     "numpy/composite/single.s4/ste",
+     "numpy/cylinder.watson_odf_lm",
+     "numpy/distributions.SD1Watson.sh"
+    ],
+    "jax_f32": [
+     "jax_f32/forward/karger.sphere_ball/pgse2",
+     "jax_f32/forward/ref.exchange_impulsed/pgse2",
+     "jax_f32/forward/ref.impulsed/mixed",
+     "jax_f32/forward/ref.impulsed/ogse",
+     "jax_f32/forward/ref.verdict/ogse",
+     "jax_f32/forward/ref.verdict/pgse2",
+     "jax_f32/forward/single.s4/ogse",
+     "jax_f32/forward/single.s4/pgse2",
+     "jax_f32/forward/single.s4/ste"
+    ],
+    "jax_f64": [
+     "jax_f64/C5/ogse/A",
+     "jax_f64/C5/ogse/B",
+     "jax_f64/C5/ogse/C",
+     "jax_f64/C5/pgse/A",
+     "jax_f64/C5/pgse/B",
+     "jax_f64/C5/pgse/C",
+     "jax_f64/P5/ogse/A",
+     "jax_f64/P5/ogse/B",
+     "jax_f64/P5/ogse/C",
+     "jax_f64/P5/pgse/A",
+     "jax_f64/P5/pgse/B",
+     "jax_f64/P5/pgse/C",
+     "jax_f64/S5/ogse/A",
+     "jax_f64/S5/ogse/B",
+     "jax_f64/S5/ogse/C",
+     "jax_f64/S5/pgse/A",
+     "jax_f64/S5/pgse/B",
+     "jax_f64/S5/pgse/C",
+     "jax_f64/forward/karger.sphere_ball/pgse2",
+     "jax_f64/forward/ref.exchange_impulsed/pgse2",
+     "jax_f64/forward/ref.impulsed/mixed",
+     "jax_f64/forward/ref.impulsed/ogse",
+     "jax_f64/forward/ref.verdict/ogse",
+     "jax_f64/forward/ref.verdict/pgse2",
+     "jax_f64/forward/single.s4/ogse",
+     "jax_f64/forward/single.s4/pgse2",
+     "jax_f64/forward/single.s4/ste"
     ]
    }
   }

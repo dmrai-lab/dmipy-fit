@@ -68,20 +68,17 @@ def axis_of(theta, phi):
 # ------------------------------------------------------------------------------------------------------------
 
 def test_held_gradient_double_integral_two_bins():
-    """Two 1 ms bins at +0.3 and -0.3 T/m: the point-sample ``h^2`` kernel gives about twice the held-bin exponent."""
+    """Two 1 ms bins at +0.3 and -0.3 T/m, where a sum over samples gives about twice the exponent."""
     G = np.array([[.3, 0., 0.], [-.3, 0., 0.]])
     got = perpendicular_exponent_tensor(G, 1e-3, DIAMETER, D)
     np.testing.assert_allclose(got, dense_held_tensor(G, 1e-3), rtol=1e-12, atol=0)
-    # the same waveform cut into sub-steps and sampled converges to it (the closed form is not what is checked)
+    # the same waveform cut into sub-steps is the same waveform
     sub = 400
     fine = perpendicular_exponent_tensor(np.repeat(G, sub, axis=0), 1e-3 / sub, DIAMETER, D)
-    # the point-sample limit of the old recursion (dmipy_analytic's waveform integral) on the sub-steps
-    sampled = -np.log(cylinder.gaussian_phase_waveform(np.repeat(G[:, 0], sub), 1e-3 / sub, DIAMETER, D))
-    assert abs(got[0, 0] - sampled) / got[0, 0] < 2e-3          # sampling error ~ alpha_max dt_sub is the limit
     np.testing.assert_allclose(fine, got, rtol=1e-12, atol=0)    # held-bin is invariant to cutting a bin in sub-bins
-    # and it is not the h^2 quadrature: that differs by a factor of order one on 1 ms bins
-    point = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], 1e-3, DIAMETER, D))
-    assert point > 1.5 * got[0, 0]
+    # dmipy-analytic's waveform integral holds the bins as well (until 31 December 2026 it sampled them: twice this on 1 ms bins)
+    held = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], 1e-3, DIAMETER, D))
+    assert held == pytest.approx(got[0, 0], rel=1e-12, abs=0)
 
 
 @pytest.mark.parametrize("direction", [(1, 0, 0), (0.6, 0.8, 0), (0.3, -0.5, 0.8)])
@@ -95,13 +92,13 @@ def test_tensor_is_the_dense_held_bin_integral_for_oblique_gradients(direction):
         assert abs(got[0, 1]) > 1e-3 * abs(got[0, 0])           # the cross term is there and is checked
 
 
-def test_held_bin_differs_from_the_point_sample_by_the_stated_size_on_ogse():
-    """On the 38.8 us step of the one-lobe 13 ms OGSE the two quadratures differ by 3e-5 of the exponent."""
+def test_the_tensor_is_the_waveform_integral_of_dmipy_analytic_on_ogse():
+    """Two ways to one number: the tensor here and the scalar recursion there, both over held steps."""
     scheme = oblique_ogse()
     G, dt = scheme.waveform_of(0)
     held = np.trace(perpendicular_exponent_tensor(G, dt, DIAMETER, D))
-    point = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], dt, DIAMETER, D))
-    assert 1e-5 < abs(point - held) / held < 1e-3
+    there = -np.log(cylinder.gaussian_phase_waveform(G[:, 0], dt, DIAMETER, D))
+    assert there == pytest.approx(held, rel=1e-10, abs=0)
 
 
 # ------------------------------------------------------------------------------------------------------------
