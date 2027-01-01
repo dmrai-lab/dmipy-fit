@@ -8,4 +8,6 @@ assertions = [
     "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:d4aec30dff This check covered a removed model. The remaining Callaghan cylinder check still runs.",
     "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:dbb388ccf6 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
     "dmipy_fit/core/tests/test_phantom_models.py::test_uncertifiable_cylinder_bands_name_the_forward_limitation:d618716f30 This check covered a removed model. The remaining Callaghan cylinder check still runs.",
+    "dmipy_fit/signal_models/tests/test_c4_waveform_exponent.py::test_held_gradient_double_integral_two_bins:1f8ac0aea5 It demanded the sampled sum of dmipy-analytic, which was wrong. The same test now holds the two libraries equal to 1e-12.",
+    "dmipy_fit/signal_models/tests/test_c4_waveform_exponent.py::test_held_bin_differs_from_the_point_sample_by_the_stated_size_on_ogse:f92fbcead1 It demanded that the two libraries differ. test_the_tensor_is_the_waveform_integral_of_dmipy_analytic_on_ogse holds them equal to 1e-10.",
 ]
